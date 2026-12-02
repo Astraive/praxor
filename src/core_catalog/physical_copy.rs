@@ -1166,8 +1166,28 @@ fn replay_fixed_binding_value(
     }
     // The visitor's prior decode does not validate bytes read at this exact
     // physical locator during replay.
-    let _decoded = RecordRow::decode(&RecordKey::Binding, &bytes, root)?;
+    let decoded = RecordRow::decode(&RecordKey::Binding, &bytes, root)?;
+    validate_record_binding_identity(root, manifest, &decoded)?;
     Ok(bytes)
+}
+
+fn validate_record_binding_identity(
+    root: &Path,
+    manifest: &Manifest,
+    row: &RecordRow,
+) -> Result<()> {
+    let RecordRow::Binding { database_id, .. } = row else {
+        return Err(corrupt(root, "record Binding has the wrong row tag"));
+    };
+    let expected = manifest
+        .record_authority
+        .as_ref()
+        .ok_or_else(|| corrupt(root, "record authority is absent"))?
+        .identity(root)?;
+    if *database_id != expected {
+        return Err(corrupt(root, "record Binding differs from MANIFEST identity"));
+    }
+    Ok(())
 }
 
 /// Read one fixed PRS1 State value again from its selected physical locator;
@@ -1733,7 +1753,10 @@ fn preflight_row(
     }
     match &row.value {
         ObservedSegmentValue::Put(bytes) => {
-            let _decoded = RecordRow::decode(&key, bytes, root)?;
+            let decoded = RecordRow::decode(&key, bytes, root)?;
+            if matches!(&key, RecordKey::Binding) {
+                validate_record_binding_identity(root, manifest, &decoded)?;
+            }
         }
         ObservedSegmentValue::Pointer { .. } => {}
         ObservedSegmentValue::Delete if matches!(&key, RecordKey::Payload(_)) => {}
@@ -1755,6 +1778,16 @@ fn stage_protected_copy_attempt<'a>(
     manifest: &Manifest,
     budget: &'a mut PhysicalWitnessBudget,
     limits: CopyProofLimits,
+) -> Result<(CopyAttempt<'a>, CopyReplayWork)> {
+    stage_protected_copy_attempt_with_hook(root, manifest, budget, limits, || Ok(()))
+}
+
+fn stage_protected_copy_attempt_with_hook<'a>(
+    root: &'a Path,
+    manifest: &Manifest,
+    budget: &'a mut PhysicalWitnessBudget,
+    limits: CopyProofLimits,
+    inject: impl FnOnce() -> Result<()>,
 ) -> Result<(CopyAttempt<'a>, CopyReplayWork)> {
     manifest.validate_v4(root)?;
     let mut attempt = CopyAttempt::new(root, budget, limits);
@@ -1819,6 +1852,9 @@ fn stage_protected_copy_attempt<'a>(
     if let Err(error) = metadata {
         return attempt.fail(error);
     }
+    if let Err(error) = inject() {
+        return attempt.fail(error);
+    }
     let mut replay_work = CopyReplayWork::production();
     if let Some(locator) = external_anchor_locator {
         let anchor_replay = replay_external_anchor_identity(
@@ -1851,6 +1887,27 @@ fn stage_protected_copy_attempt<'a>(
         return attempt.fail(error);
     }
     Ok((attempt, replay_work))
+}
+
+#[cfg(test)]
+pub(crate) fn collect_protected_copy_admission_with_collection_hook_for_test<'a>(
+    root: &'a Path,
+    manifest: &'a Manifest,
+    budget: &'a mut PhysicalWitnessBudget,
+    inject: impl FnOnce() -> Result<()>,
+) -> Result<ProtectedCopyAdmissionCandidate<'a>> {
+    let (attempt, work) = stage_protected_copy_attempt_with_hook(
+        root,
+        manifest,
+        budget,
+        COPY_PROOF_LIMITS,
+        inject,
+    )?;
+    Ok(ProtectedCopyAdmissionCandidate {
+        manifest,
+        attempt,
+        work,
+    })
 }
 
 /// The legacy nonadmitting collector remains until its callers migrate to the

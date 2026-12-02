@@ -2,6 +2,7 @@ use super::*;
 use crate::core_catalog::codec::{Anchor, anchor_digest};
 use crate::core_catalog::physical_copy::{
     CopyWireOperation, collect_protected_copy_admission,
+    collect_protected_copy_admission_with_collection_hook_for_test,
     collect_protected_copy_admission_with_limits_for_test,
     collect_protected_copy_admission_with_profile_for_test, collect_protected_copy_ledger,
 };
@@ -4467,6 +4468,7 @@ enum SchemaPairTopology {
     SeparateValueFiles,
     InlineThenExternal,
     ExternalThenInline,
+    ExactExtentAlias,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -4595,21 +4597,26 @@ fn writer_schema_pair_topology_case(topology: SchemaPairTopology, change: Schema
     );
     let peer_bytes = schema_peer_bytes(&original_bytes, &schema_key, root, change);
     let (first_external, second_external) = match topology {
-        SchemaPairTopology::SharedValueFile | SchemaPairTopology::SeparateValueFiles => {
-            (true, true)
-        }
+        SchemaPairTopology::SharedValueFile
+        | SchemaPairTopology::SeparateValueFiles
+        | SchemaPairTopology::ExactExtentAlias => (true, true),
         SchemaPairTopology::InlineThenExternal => (false, true),
         SchemaPairTopology::ExternalThenInline => (true, false),
     };
     let first_value_path = match topology {
-        SchemaPairTopology::SharedValueFile => layout.value_log_path(2),
+        SchemaPairTopology::SharedValueFile | SchemaPairTopology::ExactExtentAlias => {
+            layout.value_log_path(2)
+        }
         _ => layout.value_log_path(1),
     };
     let second_value_path = layout.value_log_path(2);
     let first_pointer =
         first_external.then(|| append_catalog_value_frame(&first_value_path, &original_bytes));
-    let second_pointer =
-        second_external.then(|| append_catalog_value_frame(&second_value_path, &peer_bytes));
+    let second_pointer = if matches!(topology, SchemaPairTopology::ExactExtentAlias) {
+        first_pointer.clone()
+    } else {
+        second_external.then(|| append_catalog_value_frame(&second_value_path, &peer_bytes))
+    };
     if let Some(pointer) = &first_pointer {
         assert_catalog_value_frame(pointer, &original_bytes);
         first_rows[first_position].version.value = StoredValue::BlobPointer(pointer.clone());
@@ -4626,14 +4633,26 @@ fn writer_schema_pair_topology_case(topology: SchemaPairTopology, change: Schema
     if let (Some(first), Some(second)) = (&first_pointer, &second_pointer) {
         let first_file = Path::new(&first.path);
         let second_file = Path::new(&second.path);
-        if matches!(topology, SchemaPairTopology::SharedValueFile) {
+        if matches!(
+            topology,
+            SchemaPairTopology::SharedValueFile | SchemaPairTopology::ExactExtentAlias
+        ) {
             assert_eq!(first_file, second_file);
             assert_eq!(first.offset, 0);
-            assert_eq!(second.offset, 12 + first.len);
-            assert_eq!(
-                fs::metadata(first_file).unwrap().len(),
-                second.offset + 12 + second.len
-            );
+            if matches!(topology, SchemaPairTopology::ExactExtentAlias) {
+                assert_eq!(second.offset, first.offset);
+                assert_eq!((second.len, second.checksum), (first.len, first.checksum));
+                assert_eq!(
+                    fs::metadata(first_file).unwrap().len(),
+                    first.offset + 12 + first.len
+                );
+            } else {
+                assert_eq!(second.offset, 12 + first.len);
+                assert_eq!(
+                    fs::metadata(first_file).unwrap().len(),
+                    second.offset + 12 + second.len
+                );
+            }
         } else {
             assert_ne!(first_file, second_file);
             assert_eq!((first.offset, second.offset), (0, 0));
@@ -4707,6 +4726,19 @@ fn writer_schema_pair_topology_case(topology: SchemaPairTopology, change: Schema
             assert_eq!(
                 fs::metadata(&first.path).unwrap().len(),
                 second.offset + 12 + second.len
+            );
+        }
+        SchemaPairTopology::ExactExtentAlias => {
+            let first = first_pointer.as_ref().unwrap();
+            let second = second_pointer.as_ref().unwrap();
+            assert_eq!(first.path, second.path);
+            assert_eq!(
+                (first.offset, first.len, first.checksum),
+                (second.offset, second.len, second.checksum)
+            );
+            assert_eq!(
+                fs::metadata(&first.path).unwrap().len(),
+                first.offset + 12 + first.len
             );
         }
         SchemaPairTopology::SeparateValueFiles => {
@@ -4801,8 +4833,43 @@ fn writer_schema_pair_topology_case(topology: SchemaPairTopology, change: Schema
             );
         }
         let mut probe = ValueFileScanProbe::default();
-        let value = collect_value_witness(root, &manifest, &segment.rows, budget, &mut probe)
-            .expect("writer-framed Schema pointer(s) must authenticate");
+        let segment_balance = budget.remaining_bytes();
+        let value_result =
+            collect_value_witness(root, &manifest, &segment.rows, budget, &mut probe);
+        if matches!(topology, SchemaPairTopology::ExactExtentAlias) {
+            let value_error = match value_result {
+                Err(error) => error,
+                Ok(value) => {
+                    value.discard(root, budget).unwrap();
+                    panic!("duplicate exact value extents unexpectedly authenticated")
+                }
+            };
+            assert!(matches!(
+                value_error,
+                PraxisError::Corrupt { path, reason }
+                    if path == root && reason == "external value extents overlap"
+            ));
+            assert_eq!(budget.remaining_bytes(), segment_balance);
+            segment.discard(root, budget).unwrap();
+            assert_eq!(budget.remaining_bytes(), balance);
+
+            let ledger_error = match collect_protected_copy_ledger(root, &manifest, budget) {
+                Err(error) => error,
+                Ok(ledger) => {
+                    ledger.discard(root, budget).unwrap();
+                    panic!("duplicate exact value extents exposed a private ledger")
+                }
+            };
+            assert!(matches!(
+                ledger_error,
+                PraxisError::Corrupt { path, reason }
+                    if path == root && reason == "external value extents overlap"
+            ));
+            assert_eq!(budget.remaining_bytes(), balance);
+            assert_eq!(snapshot(dir.path()), before);
+            return;
+        }
+        let value = value_result.expect("writer-framed Schema pointer(s) must authenticate");
         let expected_files = if matches!(topology, SchemaPairTopology::SeparateValueFiles) {
             2
         } else {
@@ -5994,4 +6061,193 @@ fn writer_external_then_inline_catalog_name_equal_reaches_private_gate() {
 #[test]
 fn writer_external_then_inline_catalog_name_valid_conflict_requires_corrupt() {
     writer_mixed_catalog_name_pair_case(true, true);
+}
+
+#[test]
+fn writer_schema_duplicate_exact_value_extent_alias_refuses_private_admission() {
+    writer_schema_pair_topology_case(
+        SchemaPairTopology::ExactExtentAlias,
+        SchemaPeerChange::Equal,
+    );
+}
+
+#[test]
+fn writer_record_binding_with_foreign_manifest_identity_refuses_private_admission() {
+    let (dir, config, lease) = flushed_create_fixture();
+    let root = lease.root();
+    let layout = DiskLayout::at(root);
+    let manifest_path = layout.manifest_path();
+    let manifest = Manifest::decode(&fs::read(&manifest_path).unwrap(), &manifest_path).unwrap();
+    let expected_id = manifest
+        .record_authority
+        .as_ref()
+        .unwrap()
+        .identity(root)
+        .unwrap();
+    let segment_path = layout.segment_path(0, 1);
+    let source_bytes = fs::read(&segment_path).unwrap();
+    assert_eq!(
+        manifest.segments[0].file_digest,
+        blake3::hash(&source_bytes).to_hex().to_string()
+    );
+    let decoded = decode_segment(&source_bytes, &segment_path, &CpuAccelerator).unwrap();
+    let mut rows = decoded
+        .blocks
+        .into_iter()
+        .flatten()
+        .map(|raw| raw.entry)
+        .collect::<Vec<_>>();
+    let binding_key = RecordKey::Binding.encode().unwrap();
+    let binding = rows
+        .iter_mut()
+        .find(|row| {
+            row.cf.0 == RecordRole::Meta.cf()
+                && row.key == binding_key
+                && row.version.sequence == 1
+        })
+        .expect("writer CREATE segment must contain Binding@1");
+    let StoredValue::Put(binding_bytes) = &binding.version.value else {
+        panic!("writer Binding@1 must start as an inline Put")
+    };
+    let RecordRow::Binding {
+        descriptor_count, ..
+    } = RecordRow::decode(&RecordKey::Binding, binding_bytes, root).unwrap()
+    else {
+        panic!("writer Binding@1 must decode as Binding")
+    };
+    let mut foreign_id = expected_id;
+    foreign_id[15] ^= 1;
+    let foreign_bytes = RecordRow::Binding {
+        database_id: foreign_id,
+        descriptor_count,
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(foreign_bytes.len(), 80);
+    assert!(matches!(
+        RecordRow::decode(&RecordKey::Binding, &foreign_bytes, root).unwrap(),
+        RecordRow::Binding { database_id, .. } if database_id == foreign_id
+    ));
+    binding.version.value = StoredValue::Put(foreign_bytes.clone());
+
+    let manifest = rewrite_first_segment(
+        root,
+        rows,
+        Compression::None,
+        config.large_value_threshold,
+        config.block_size,
+    );
+    manifest.validate_v4(root).unwrap();
+    let rewritten = fs::read(&segment_path).unwrap();
+    assert_eq!(
+        manifest.segments[0].file_digest,
+        blake3::hash(&rewritten).to_hex().to_string()
+    );
+    let rewritten_rows = decode_segment(&rewritten, &segment_path, &CpuAccelerator)
+        .unwrap()
+        .blocks
+        .into_iter()
+        .flatten()
+        .filter(|row| {
+            row.entry.cf.0 == RecordRole::Meta.cf()
+                && row.entry.key == binding_key
+                && row.entry.version.sequence == 1
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rewritten_rows.len(), 1);
+    assert_eq!(
+        rewritten_rows[0].entry.version.value,
+        StoredValue::Put(foreign_bytes)
+    );
+    let before = snapshot(dir.path());
+
+    with_wal_budget(root, &manifest, |budget| {
+        let balance = budget.remaining_bytes();
+        let admission_error = match collect_protected_copy_admission(root, &manifest, budget) {
+            Err(error) => error,
+            Ok(candidate) => {
+                drop(candidate);
+                panic!("foreign Binding identity exposed a private admission candidate")
+            }
+        };
+        assert!(matches!(
+            admission_error,
+            PraxisError::Corrupt { path, reason }
+                if path == root && reason == "record Binding differs from MANIFEST identity"
+        ));
+        assert_eq!(budget.remaining_bytes(), balance, "admission refund");
+        assert_eq!(snapshot(dir.path()), before);
+
+        let ledger_error = match collect_protected_copy_ledger(root, &manifest, budget) {
+            Err(error) => error,
+            Ok(candidate) => {
+                candidate.discard(root, budget).unwrap();
+                panic!("foreign Binding identity exposed a private ledger")
+            }
+        };
+        assert!(matches!(
+            ledger_error,
+            PraxisError::Corrupt { path, reason }
+                if path == root && reason == "record Binding differs from MANIFEST identity"
+        ));
+        assert_eq!(budget.remaining_bytes(), balance, "ledger refund");
+        assert_eq!(snapshot(dir.path()), before);
+    });
+    assert_eq!(snapshot(dir.path()), before);
+}
+
+#[test]
+fn writer_equal_copy_whole_ledger_collection_refuses_unlisted_segment_and_refunds() {
+    let fixture = next_copy_fixture(NextCopyCase::IdenticalAllocator);
+    let root = fixture.lease.root();
+    let extra_path = DiskLayout::at(root).segment_path(1, 3);
+    assert!(!extra_path.exists());
+    assert_eq!(snapshot(fixture.dir.path()), fixture.before);
+    let held = File::open(&fixture.second_path).unwrap();
+    let held_identity = physical_id(&held, &fixture.second_path).unwrap();
+    assert_eq!(fs::read(&fixture.second_path).unwrap(), fixture.second_bytes);
+
+    with_wal_budget(root, &fixture.manifest, |budget| {
+        let balance = budget.remaining_bytes();
+        let mut injected = false;
+        let error = match collect_protected_copy_admission_with_collection_hook_for_test(
+            root,
+            &fixture.manifest,
+            budget,
+            || {
+                assert!(!injected);
+                fs::copy(&fixture.second_path, &extra_path).unwrap();
+                injected = true;
+                assert_eq!(fs::read(&extra_path).unwrap(), fixture.second_bytes);
+                assert_eq!(
+                    physical_id(&held, &fixture.second_path).unwrap(),
+                    held_identity
+                );
+                Ok(())
+            },
+        ) {
+            Err(error) => error,
+            Ok(candidate) => {
+                drop(candidate);
+                panic!("whole-ledger collection admitted an unlisted segment")
+            }
+        };
+        assert!(injected, "collection hook must run after metadata staging");
+        assert!(matches!(
+            error,
+            PraxisError::Corrupt { path, reason }
+                if path == extra_path && reason == "unlisted v4 segment during copy replay"
+        ));
+        assert_eq!(budget.remaining_bytes(), balance, "collection refund");
+        assert_eq!(
+            physical_id(&held, &fixture.second_path).unwrap(),
+            held_identity
+        );
+        assert_eq!(fs::read(&fixture.second_path).unwrap(), fixture.second_bytes);
+        assert_ne!(snapshot(fixture.dir.path()), fixture.before);
+        fs::remove_file(&extra_path).unwrap();
+        assert_eq!(snapshot(fixture.dir.path()), fixture.before);
+    });
+    drop(held);
+    assert_eq!(snapshot(fixture.dir.path()), fixture.before);
 }
