@@ -1185,7 +1185,10 @@ fn validate_record_binding_identity(
         .ok_or_else(|| corrupt(root, "record authority is absent"))?
         .identity(root)?;
     if *database_id != expected {
-        return Err(corrupt(root, "record Binding differs from MANIFEST identity"));
+        return Err(corrupt(
+            root,
+            "record Binding differs from MANIFEST identity",
+        ));
     }
     Ok(())
 }
@@ -1896,13 +1899,8 @@ pub(crate) fn collect_protected_copy_admission_with_collection_hook_for_test<'a>
     budget: &'a mut PhysicalWitnessBudget,
     inject: impl FnOnce() -> Result<()>,
 ) -> Result<ProtectedCopyAdmissionCandidate<'a>> {
-    let (attempt, work) = stage_protected_copy_attempt_with_hook(
-        root,
-        manifest,
-        budget,
-        COPY_PROOF_LIMITS,
-        inject,
-    )?;
+    let (attempt, work) =
+        stage_protected_copy_attempt_with_hook(root, manifest, budget, COPY_PROOF_LIMITS, inject)?;
     Ok(ProtectedCopyAdmissionCandidate {
         manifest,
         attempt,

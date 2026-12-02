@@ -6101,9 +6101,7 @@ fn writer_record_binding_with_foreign_manifest_identity_refuses_private_admissio
     let binding = rows
         .iter_mut()
         .find(|row| {
-            row.cf.0 == RecordRole::Meta.cf()
-                && row.key == binding_key
-                && row.version.sequence == 1
+            row.cf.0 == RecordRole::Meta.cf() && row.key == binding_key && row.version.sequence == 1
         })
         .expect("writer CREATE segment must contain Binding@1");
     let StoredValue::Put(binding_bytes) = &binding.version.value else {
@@ -6205,7 +6203,10 @@ fn writer_equal_copy_whole_ledger_collection_refuses_unlisted_segment_and_refund
     assert_eq!(snapshot(fixture.dir.path()), fixture.before);
     let held = File::open(&fixture.second_path).unwrap();
     let held_identity = physical_id(&held, &fixture.second_path).unwrap();
-    assert_eq!(fs::read(&fixture.second_path).unwrap(), fixture.second_bytes);
+    assert_eq!(
+        fs::read(&fixture.second_path).unwrap(),
+        fixture.second_bytes
+    );
 
     with_wal_budget(root, &fixture.manifest, |budget| {
         let balance = budget.remaining_bytes();
@@ -6243,7 +6244,10 @@ fn writer_equal_copy_whole_ledger_collection_refuses_unlisted_segment_and_refund
             physical_id(&held, &fixture.second_path).unwrap(),
             held_identity
         );
-        assert_eq!(fs::read(&fixture.second_path).unwrap(), fixture.second_bytes);
+        assert_eq!(
+            fs::read(&fixture.second_path).unwrap(),
+            fixture.second_bytes
+        );
         assert_ne!(snapshot(fixture.dir.path()), fixture.before);
         fs::remove_file(&extra_path).unwrap();
         assert_eq!(snapshot(fixture.dir.path()), fixture.before);
