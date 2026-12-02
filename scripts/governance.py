@@ -27,10 +27,20 @@ def message_errors(message):
     lines = message.lstrip('\ufeff').splitlines()
     subject = lines[0] if lines else ''
     errors = []
-    if not HEADER.fullmatch(subject) or len(subject) > 120:
+    native_merge = re.fullmatch(
+        r"(?:Merge branch .+|Merge pull request #[1-9]\d* from \S+)", subject,
+    )
+    if not native_merge and (not HEADER.fullmatch(subject) or len(subject) > 120):
         errors.append('Use type(scope): message, at most 120 characters in the subject.')
-    if any(re.match(r'^Co-authored-by\s*:', line, re.IGNORECASE) for line in lines[1:]):
-        errors.append('Co-authored-by trailers are not permitted.')
+    body = lines[1:]
+    while body and not body[-1].strip():
+        body.pop()
+    trailers = []
+    while body and re.fullmatch(r'[A-Za-z][A-Za-z0-9-]*:\s+\S.*', body[-1]):
+        trailers.append(body.pop())
+    if trailers and (not body or not body[-1].strip()):
+        if any(re.match(r'^Co-authored-by\s*:', line, re.IGNORECASE) for line in trailers):
+            errors.append('Co-authored-by trailers are not permitted.')
     return errors
 
 
@@ -156,7 +166,9 @@ class GovernanceTests(unittest.TestCase):
             cases = [
                 ('docs(governance): verify hook\r\n', 0),
                 ('docs(git): rules\n\nCo-authored-by: Collaborator <collaborator@example.invalid>\n', 1),
-                ('chore(merge): integrate verified governance\n\nReviewed-by: Collaborator\n', 0),
+                ("Merge branch 'feature'\n", 0),
+                ('Merge pull request #42 from owner/branch\n', 0),
+                ('Merge pull request #42 from owner/branch\n\nCo-authored-by: Collaborator <collaborator@example.invalid>\n', 1),
                 ('update docs\n', 1),
             ]
             for value, wanted in cases:
@@ -169,16 +181,24 @@ class GovernanceTests(unittest.TestCase):
                     self.assertEqual(result.returncode, wanted, result.stderr)
 
     def test_normal_conventional_and_merge_messages(self):
-        for message in [f'docs(governance): document contribution rules\n\nRefs: {GOVERNANCE_ISSUE_URL}\n','chore(merge): integrate verified governance','feat(query)!: version typed parameters\r\n\r\nBREAKING CHANGE: explicit types\r\n']:
-            with self.subTest(message=message):self.assertEqual(message_errors(message),[])
+        for message in [
+            f'docs(governance): document contribution rules\n\nRefs: {GOVERNANCE_ISSUE_URL}\n',
+            "Merge branch 'feature'",
+            'Merge pull request #42 from owner/branch',
+            'feat(query)!: version typed parameters\r\n\r\nBREAKING CHANGE: explicit types\r\n',
+        ]:
+            with self.subTest(message=message):
+                self.assertEqual(message_errors(message), [])
     def test_malformed_subjects_are_rejected(self):
         for message in ['update docs', 'feat: missing scope', 'fix(query): ']:
             with self.subTest(message=message):
                 self.assertTrue(message_errors(message))
-
     def test_coauthor_trailer_is_rejected(self):
         message = 'docs(git): rules\r\n\r\nCo-authored-by: Collaborator <collaborator@example.invalid>\r\n'
         self.assertIn('Co-authored-by trailers are not permitted.', message_errors(message))
+    def test_coauthor_body_mention_is_accepted(self):
+        message = 'docs(git): rules\n\nThe Co-authored-by: label is mentioned here, not added as a trailer.'
+        self.assertEqual(message_errors(message), [])
 
     def test_pr_requires_issue_spec_and_evidence_sections(self):
         body=f'Refs: {GOVERNANCE_ISSUE_URL}\nSpec: {GOVERNANCE_SPEC_URL}\n'+ '\n'.join('## '+h+'\nConcrete evidence.' for h in ['Summary','Acceptance criteria','Verification','Dependencies','Compatibility and risks'])
