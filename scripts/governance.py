@@ -29,6 +29,8 @@ def message_errors(message):
     errors = []
     if not HEADER.fullmatch(subject) or len(subject) > 120:
         errors.append('Use type(scope): message, at most 120 characters in the subject.')
+    if any(re.match(r'^Co-authored-by\s*:', line, re.IGNORECASE) for line in lines[1:]):
+        errors.append('Co-authored-by trailers are not permitted.')
     return errors
 
 
@@ -56,11 +58,11 @@ def pr_errors(title,body):
 def markdown_targets(content):
     lines=[];fence=None
     for line in content.splitlines():
-        mark=re.match(r'^\s{0,3}(`{3,}|~{3,})',line)
+        mark=re.match(r'^\s{0,3}(`{3,}|~{3,})(.*)$',line)
         if mark:
             token=mark[1]
             if fence is None:fence=token
-            elif token[0]==fence[0] and len(token)>=len(fence):fence=None
+            elif token[0]==fence[0] and len(token)>=len(fence) and not mark[2].strip():fence=None
             continue
         if fence is None:lines.append(line)
     content='\n'.join(lines)
@@ -153,7 +155,8 @@ class GovernanceTests(unittest.TestCase):
             )
             cases = [
                 ('docs(governance): verify hook\r\n', 0),
-                ('docs(git): rules\n\nCo-authored-by: Collaborator <collaborator@example.invalid>\n', 0),
+                ('docs(git): rules\n\nCo-authored-by: Collaborator <collaborator@example.invalid>\n', 1),
+                ('chore(merge): integrate verified governance\n\nReviewed-by: Collaborator\n', 0),
                 ('update docs\n', 1),
             ]
             for value, wanted in cases:
@@ -166,16 +169,16 @@ class GovernanceTests(unittest.TestCase):
                     self.assertEqual(result.returncode, wanted, result.stderr)
 
     def test_normal_conventional_and_merge_messages(self):
-        for message in [f'docs(governance): document contribution rules\n\nRefs: {GOVERNANCE_ISSUE_URL}\n','chore(merge): integrate verified documentation','feat(query)!: version typed parameters\r\n\r\nBREAKING CHANGE: explicit types\r\n']:
+        for message in [f'docs(governance): document contribution rules\n\nRefs: {GOVERNANCE_ISSUE_URL}\n','chore(merge): integrate verified governance','feat(query)!: version typed parameters\r\n\r\nBREAKING CHANGE: explicit types\r\n']:
             with self.subTest(message=message):self.assertEqual(message_errors(message),[])
     def test_malformed_subjects_are_rejected(self):
         for message in ['update docs', 'feat: missing scope', 'fix(query): ']:
             with self.subTest(message=message):
                 self.assertTrue(message_errors(message))
 
-    def test_standard_coauthor_trailer_is_accepted(self):
-        message = 'docs(git): rules\n\nCo-authored-by: Collaborator <collaborator@example.invalid>'
-        self.assertEqual(message_errors(message), [])
+    def test_coauthor_trailer_is_rejected(self):
+        message = 'docs(git): rules\r\n\r\nCo-authored-by: Collaborator <collaborator@example.invalid>\r\n'
+        self.assertIn('Co-authored-by trailers are not permitted.', message_errors(message))
 
     def test_pr_requires_issue_spec_and_evidence_sections(self):
         body=f'Refs: {GOVERNANCE_ISSUE_URL}\nSpec: {GOVERNANCE_SPEC_URL}\n'+ '\n'.join('## '+h+'\nConcrete evidence.' for h in ['Summary','Acceptance criteria','Verification','Dependencies','Compatibility and risks'])
@@ -188,6 +191,8 @@ class GovernanceTests(unittest.TestCase):
     def test_markdown_destinations(self):
         self.assertEqual(list(markdown_targets('[A](docs/a(b).md)\n[B](docs/b.md \'title\')\n`[ignored](absent.md)`\n~~~\n[ignored](absent.md)\n~~~\n[C][ref]\n[ref]: docs/c.md "title"')),['docs/a(b).md','docs/b.md','docs/c.md'])
         self.assertEqual(list(markdown_targets('[Unknown][missing]')),['MISSING-REFERENCE:missing'])
+        fenced = '```python\n``` javascript\n[ignored](missing.md)\n```\n[checked](present.md)'
+        self.assertEqual(list(markdown_targets(fenced)), ['present.md'])
     def test_local_links_and_crisp_agents(self):
         with tempfile.TemporaryDirectory(prefix='governance fixture ') as folder:
             root=pathlib.Path(folder)
