@@ -28,7 +28,14 @@ def message_errors(message):
     subject = lines[0] if lines else ''
     errors = []
     native_merge = re.fullmatch(
-        r"(?:Merge branch .+|Merge pull request #[1-9]\d* from \S+)", subject,
+        r"(?:"
+        r"Merge branch '[^']+'(?: of \S+)?(?: into .+)?"
+        r"|Merge remote-tracking branch '[^']+'(?: into .+)?"
+        r"|Merge tag '[^']+'(?: into .+)?"
+        r"|Merge commit '[^']+'(?: into .+)?"
+        r"|Merge pull request #[1-9]\d* from \S+"
+        r")",
+        subject,
     )
     if not native_merge and (not HEADER.fullmatch(subject) or len(subject) > 120):
         errors.append('Use type(scope): message, at most 120 characters in the subject.')
@@ -184,13 +191,17 @@ class GovernanceTests(unittest.TestCase):
         for message in [
             f'docs(governance): document contribution rules\n\nRefs: {GOVERNANCE_ISSUE_URL}\n',
             "Merge branch 'feature'",
+            "Merge remote-tracking branch 'origin/next'",
+            "Merge tag 'v1.0'",
+            "Merge tag 'v1.0' into main",
+            "Merge commit 'a1b2c3d'",
             'Merge pull request #42 from owner/branch',
             'feat(query)!: version typed parameters\r\n\r\nBREAKING CHANGE: explicit types\r\n',
         ]:
             with self.subTest(message=message):
                 self.assertEqual(message_errors(message), [])
     def test_malformed_subjects_are_rejected(self):
-        for message in ['update docs', 'feat: missing scope', 'fix(query): ']:
+        for message in ['update docs', 'feat: missing scope', 'fix(query): ', 'Merge nonsense']:
             with self.subTest(message=message):
                 self.assertTrue(message_errors(message))
     def test_coauthor_trailer_is_rejected(self):
