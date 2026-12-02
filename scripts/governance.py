@@ -207,8 +207,8 @@ class GovernanceTests(unittest.TestCase):
     def test_coauthor_trailer_is_rejected(self):
         message = 'docs(git): rules\r\n\r\nCo-authored-by: Collaborator <collaborator@example.invalid>\r\n'
         self.assertIn('Co-authored-by trailers are not permitted.', message_errors(message))
-    def test_coauthor_body_mention_is_accepted(self):
-        message = 'docs(git): rules\n\nThe Co-authored-by: label is mentioned here, not added as a trailer.'
+    def test_coauthor_fenced_example_is_accepted(self):
+        message = 'docs(git): rules\n\nExample:\n```text\nCo-authored-by: Collaborator <collaborator@example.invalid>\n```\n'
         self.assertEqual(message_errors(message), [])
 
     def test_pr_requires_issue_spec_and_evidence_sections(self):
