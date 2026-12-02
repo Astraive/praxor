@@ -1555,4 +1555,96 @@ mod tests {
         let result = substitute_params(query, &params);
         assert_eq!(result, "SELECT * FROM users WHERE id = 42");
     }
+
+    #[test]
+    fn test_substitute_params_ignores_strings_identifiers_and_comments() {
+        let query = concat!(
+            "SELECT '$1', \":x\", :x, @x, 'it''s $1 -- :x', \"a\"\"b $1\" ",
+            "-- $1 :x @x\n",
+            "FROM users /* $1 :x @x */ WHERE id = $1"
+        );
+        let params = QueryParams {
+            positional: vec!["7".to_string()],
+            named: BTreeMap::from([("x".to_string(), "9".to_string())]),
+        };
+        assert_eq!(
+            substitute_params(query, &params),
+            concat!(
+                "SELECT '$1', \":x\", 9, 9, 'it''s $1 -- :x', \"a\"\"b $1\" ",
+                "-- $1 :x @x\n",
+                "FROM users /* $1 :x @x */ WHERE id = 7"
+            )
+        );
+        assert_eq!(
+            substitute_params("SELECT $1 -- $1", &params),
+            "SELECT 7 -- $1"
+        );
+        assert_eq!(
+            substitute_params("SELECT $1 /* $1", &params),
+            "SELECT 7 /* $1"
+        );
+    }
+
+    #[test]
+    fn test_substitute_params_respects_token_boundaries() {
+        let params = QueryParams {
+            positional: (1..=10).map(|value| value.to_string()).collect(),
+            named: BTreeMap::from([
+                ("id".to_string(), "11".to_string()),
+                ("id2".to_string(), "12".to_string()),
+                ("_under".to_string(), "13".to_string()),
+            ]),
+        };
+        assert_eq!(
+            substitute_params(
+                "SELECT $1, $10, $2, $0, :id, :id2, @id, @id2, :_under, ::id, :missing, $11",
+                &params
+            ),
+            "SELECT 1, 10, 2, $0, 11, 12, 11, 12, 13, ::id, :missing, $11"
+        );
+    }
+
+    #[test]
+    fn test_substitute_params_passes_through_sql_literals() {
+        let literals = [
+            "NULL", "null", "TRUE", "false", "0", "-42", "+7", "3.14", ".5", "5.", "6.02e23",
+            "1E-9",
+        ];
+        let query = (1..=literals.len())
+            .map(|index| format!("${index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let params = QueryParams {
+            positional: literals.iter().map(|value| value.to_string()).collect(),
+            named: BTreeMap::new(),
+        };
+        assert_eq!(substitute_params(&query, &params), literals.join(", "));
+
+        let near_literals = QueryParams {
+            positional: ["1e", "1abc", "NaN", ""]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            named: BTreeMap::new(),
+        };
+        assert_eq!(
+            substitute_params("$1, $2, $3, $4", &near_literals),
+            "'1e', '1abc', 'NaN', ''"
+        );
+    }
+
+    #[test]
+    fn test_substitute_params_quotes_and_escapes_values() {
+        let params = QueryParams {
+            positional: ["O'Brien", "'", "a''b"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            named: BTreeMap::new(),
+        };
+        assert_eq!(
+            substitute_params("$1, $2, $3", &params),
+            "'O''Brien', '''', 'a''''b'"
+        );
+    }
 }
