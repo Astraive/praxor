@@ -157,7 +157,7 @@ fn known_gap_parameter_metadata_loss_and_with_exception_are_not_binding() {
 }
 
 #[test]
-fn parameter_tokens_are_rejected_before_binding_and_raw_helper_replaces_text() {
+fn parameter_tokens_are_rejected_before_binding_and_helper_substitutes_code_tokens() {
     for (token, expected) in [
         ("$1", "unsupported query character '$'"),
         (":age", "unsupported query character ':'"),
@@ -174,7 +174,7 @@ fn parameter_tokens_are_rejected_before_binding_and_raw_helper_replaces_text() {
     };
     assert_eq!(
         substitute_params("SELECT $1, $10, :x, @x, '$1'", &params),
-        "SELECT 7, 70, 9, 9, '7'"
+        "SELECT 7, $10, 9, 9, '$1'"
     );
 }
 

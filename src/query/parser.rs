@@ -1325,24 +1325,182 @@ pub fn parse_window_functions(tokens: &[Token]) -> Vec<WindowFunction> {
 /// Substitute parameters in a query string.
 ///
 /// Supports:
-/// - Positional: $1, $2, etc.
-/// - Named: :name, @name
+/// - Positional: `$1`, `$2`, etc., using the longest digit run
+/// - Named: `:name`, `@name`, where names are `[A-Za-z_][A-Za-z0-9_]*`
+///
+/// Only placeholders in code context are replaced. Single-quoted strings,
+/// double-quoted identifiers, line comments and block comments are preserved
+/// verbatim, and unknown placeholders are left unchanged. Values that are
+/// already SQL `NULL`/boolean/numeric literals pass through; every other value
+/// is emitted as a single-quoted string with embedded quotes doubled.
 pub fn substitute_params(query: &str, params: &QueryParams) -> String {
-    let mut result = query.to_string();
+    let bytes = query.as_bytes();
+    let mut result = String::with_capacity(query.len());
+    let mut copied_from = 0;
+    let mut cursor = 0;
 
-    // Substitute positional params ($1, $2, ...)
-    for (i, value) in params.positional.iter().enumerate() {
-        let placeholder = format!("${}", i + 1);
-        result = result.replace(&placeholder, value);
+    while cursor < bytes.len() {
+        match bytes[cursor] {
+            b'\'' | b'"' => {
+                let end = quoted_end(bytes, cursor);
+                result.push_str(&query[copied_from..end]);
+                copied_from = end;
+                cursor = end;
+            }
+            b'-' if cursor + 1 < bytes.len() && bytes[cursor + 1] == b'-' => {
+                let end = line_comment_end(bytes, cursor);
+                result.push_str(&query[copied_from..end]);
+                copied_from = end;
+                cursor = end;
+            }
+            b'/' if cursor + 1 < bytes.len() && bytes[cursor + 1] == b'*' => {
+                let end = block_comment_end(bytes, cursor);
+                result.push_str(&query[copied_from..end]);
+                copied_from = end;
+                cursor = end;
+            }
+            b'$' if cursor + 1 < bytes.len() && bytes[cursor + 1].is_ascii_digit() => {
+                let mut end = cursor + 1;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                let value = query[cursor + 1..end]
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|index| index.checked_sub(1))
+                    .and_then(|index| params.positional.get(index));
+                result.push_str(&query[copied_from..cursor]);
+                match value {
+                    Some(value) => result.push_str(&encode_param_value(value)),
+                    None => result.push_str(&query[cursor..end]),
+                }
+                copied_from = end;
+                cursor = end;
+            }
+            b':' | b'@' => {
+                if bytes[cursor] == b':' && cursor + 1 < bytes.len() && bytes[cursor + 1] == b':' {
+                    // Preserve casts such as `:id::text`.
+                    cursor += 2;
+                } else if cursor + 1 < bytes.len() && is_param_name_start(bytes[cursor + 1]) {
+                    let mut end = cursor + 2;
+                    while end < bytes.len() && is_param_name_continue(bytes[end]) {
+                        end += 1;
+                    }
+                    let name = &query[cursor + 1..end];
+                    result.push_str(&query[copied_from..cursor]);
+                    match params.named.get(name) {
+                        Some(value) => result.push_str(&encode_param_value(value)),
+                        None => result.push_str(&query[cursor..end]),
+                    }
+                    copied_from = end;
+                    cursor = end;
+                } else {
+                    cursor += 1;
+                }
+            }
+            _ => cursor += 1,
+        }
     }
 
-    // Substitute named params (:name, @name)
-    for (name, value) in &params.named {
-        result = result.replace(&format!(":{name}"), value);
-        result = result.replace(&format!("@{name}"), value);
-    }
-
+    result.push_str(&query[copied_from..]);
     result
+}
+
+fn quoted_end(bytes: &[u8], start: usize) -> usize {
+    let quote = bytes[start];
+    let mut cursor = start + 1;
+    while cursor < bytes.len() {
+        if bytes[cursor] == quote {
+            if cursor + 1 < bytes.len() && bytes[cursor + 1] == quote {
+                cursor += 2;
+                continue;
+            }
+            return cursor + 1;
+        }
+        cursor += 1;
+    }
+    bytes.len()
+}
+
+fn line_comment_end(bytes: &[u8], start: usize) -> usize {
+    bytes[start..]
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map(|offset| start + offset + 1)
+        .unwrap_or(bytes.len())
+}
+
+fn block_comment_end(bytes: &[u8], start: usize) -> usize {
+    let mut cursor = start + 2;
+    while cursor + 1 < bytes.len() {
+        if bytes[cursor] == b'*' && bytes[cursor + 1] == b'/' {
+            return cursor + 2;
+        }
+        cursor += 1;
+    }
+    bytes.len()
+}
+
+fn is_param_name_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_'
+}
+
+fn is_param_name_continue(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+fn encode_param_value(value: &str) -> String {
+    let literal = value.trim();
+    if is_sql_literal(literal) {
+        literal.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', "''"))
+    }
+}
+
+fn is_sql_literal(value: &str) -> bool {
+    value.eq_ignore_ascii_case("NULL")
+        || value.eq_ignore_ascii_case("TRUE")
+        || value.eq_ignore_ascii_case("FALSE")
+        || is_sql_numeric_literal(value)
+}
+
+fn is_sql_numeric_literal(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut cursor = 0;
+    if cursor < bytes.len() && (bytes[cursor] == b'+' || bytes[cursor] == b'-') {
+        cursor += 1;
+    }
+    let integer_start = cursor;
+    while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+        cursor += 1;
+    }
+    let mut digits = cursor - integer_start;
+    if cursor < bytes.len() && bytes[cursor] == b'.' {
+        cursor += 1;
+        let fraction_start = cursor;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+            cursor += 1;
+        }
+        digits += cursor - fraction_start;
+    }
+    if digits == 0 {
+        return false;
+    }
+    if cursor < bytes.len() && (bytes[cursor] == b'e' || bytes[cursor] == b'E') {
+        cursor += 1;
+        if cursor < bytes.len() && (bytes[cursor] == b'+' || bytes[cursor] == b'-') {
+            cursor += 1;
+        }
+        let exponent_start = cursor;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+            cursor += 1;
+        }
+        if cursor == exponent_start {
+            return false;
+        }
+    }
+    cursor == bytes.len()
 }
 
 #[cfg(test)]
@@ -1381,7 +1539,7 @@ mod tests {
         let query = "SELECT * FROM users WHERE id = $1 AND name = $2";
         let mut params = QueryParams::default();
         params.positional.push("42".to_string());
-        params.positional.push("'Alice'".to_string());
+        params.positional.push("Alice".to_string());
         let result = substitute_params(query, &params);
         assert_eq!(
             result,
