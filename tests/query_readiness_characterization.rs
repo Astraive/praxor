@@ -179,6 +179,30 @@ fn parameter_tokens_are_rejected_before_binding_and_raw_helper_replaces_text() {
 }
 
 #[test]
+fn parameter_substitution_must_escape_injection_payload() {
+    let params = QueryParams {
+        positional: vec!["x' OR 1=1 --".into()],
+        named: BTreeMap::new(),
+    };
+    assert_eq!(
+        substitute_params("SELECT * FROM users WHERE name = $1", &params),
+        "SELECT * FROM users WHERE name = 'x'' OR 1=1 --'"
+    );
+}
+
+#[test]
+fn parameter_substitution_must_not_match_dollar_one_inside_dollar_ten() {
+    let params = QueryParams {
+        positional: vec!["7".into()],
+        named: BTreeMap::new(),
+    };
+    assert_eq!(
+        substitute_params("SELECT $1, $10", &params),
+        "SELECT 7, $10"
+    );
+}
+
+#[test]
 fn known_gap_trailing_tokens_are_accepted_separately_from_real_parse_errors() {
     assert_eq!(
         QueryParser::parse("SELECT * FROM users WHERE age >= 18 GARBAGE").unwrap(),
