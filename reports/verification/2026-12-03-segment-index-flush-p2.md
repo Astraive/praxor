@@ -15,15 +15,10 @@ Accordingly, the historical per-flush rebuild prescription is **superseded for t
 At the pinned commit, the focused source query and revision check were:
 
 ```text
-rg -n 'SegmentReader::read|segment_index: RwLock|segment_index\\.write\\(|index\\.entry\\(\\(entry\\.cf, entry\\.key\\)\\)' src/engine/core/engine.rs src/engine/core/state.rs
+rg -n 'SegmentReader::read|segment_index|index.entry' src/engine/core/engine.rs src/engine/core/state.rs
+selected output:
 src/engine/core/engine.rs:273:            let entries = SegmentReader::read(
-src/engine/core/engine.rs:406:                segment_index: RwLock::new(segment_index),
-src/engine/core/engine.rs:1180:            let mut si = self.inner.segment_index.write();
 src/engine/core/engine.rs:1371:            let mut index = self.inner.segment_index.write();
-src/engine/core/engine.rs:1623:            self.inner.segment_index.write().clear();
-src/engine/core/engine.rs:1660:        let loaded = SegmentReader::read(
-src/engine/core/engine.rs:1713:            *self.inner.segment_index.write() = rebuilt;
-src/engine/core/state.rs:31:    pub(crate) segment_index: RwLock<SegmentIndex>,
 
 git rev-parse HEAD origin/main
 022406c762da89f7221490c0ba5c323c2953dfb6
