@@ -277,6 +277,51 @@ jobs:
           path: ${{ runner.temp }}/p80-${{ github.run_id }}-${{ github.run_attempt }}/logs/
           if-no-files-found: error
 
+  catalog-platform-wsl:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Assert frozen source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_HEAD) { throw 'Checkout differs from event head' }
+          git rev-parse 'HEAD^{tree}'
+          if (git status --porcelain) { throw 'Checkout has changes' }
+      - name: Run locked catalog gate in real WSL2 Ubuntu
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/ci_wsl_catalog_gate.ps1
+      - name: Generate WSL evidence checksums
+        if: always()
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:RUNNER_TEMP "p80-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-wsl/logs"
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          $files = [ordered]@{}
+          Get-ChildItem -LiteralPath $logs -Recurse -File |
+            Where-Object { $_.Name -ne 'checksums.json' } |
+            Sort-Object FullName |
+            ForEach-Object {
+              $relative = [IO.Path]::GetRelativePath($logs, $_.FullName).Replace('\', '/')
+              $files[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+          [ordered]@{
+            expected_head = $env:EXPECTED_HEAD
+            algorithm = 'SHA-256'
+            files_sha256 = $files
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $logs 'checksums.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-wsl-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/p80-${{ github.run_id }}-${{ github.run_attempt }}-wsl/logs/
+          if-no-files-found: error
+
   feature-matrix:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
