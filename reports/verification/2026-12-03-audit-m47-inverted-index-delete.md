@@ -18,6 +18,9 @@ LSP navigation was attempted, but this checkout has no configured language serve
 
 Under the current `IndexPlugin` API, `delete(key)` removes the mapping for that key. For an inverted index, the term key maps to a set of records; term-wide deletion therefore matches the present API shape. Existing test coverage also describes deleting a term as removing all records containing it from BM25 tracking, although its fixture has only one record.
 
+The `docs/RETRIEVAL_ENGINE.md#Full-text scoring` reference in #506 is absent at this revision, and source search found no separate current deletion contract. The contract below therefore comes from the API comments and existing test assertion.
+
+
 Minimal source-traced fixture (not executed):
 
 ```rust
