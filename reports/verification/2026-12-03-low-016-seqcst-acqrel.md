@@ -1,6 +1,6 @@
 # LOW-016 snapshot ordering evidence — 2026-12-03
 
-Disposition: **reproduced as a source-level ordering observation; no correctness regression or approved weaker-ordering contract established.** At the pinned current main, the five historical sequence-publication operations still use `Ordering::SeqCst`. This does not prove that `AcqRel` suffices or that the current behavior violates a contract. No production code or test was changed; no failing fixture was manufactured.
+Disposition: **reproduced as a source-level ordering observation; no correctness regression or approved weaker-ordering contract established.** At the pinned current main, five historical sequence-counter operations still use `Ordering::SeqCst`: two reserve/advance the reservation watermark, one reads and one updates latest-sequence publication state, and one reads the latest-sequence snapshot. This does not prove that `AcqRel` suffices or that current behavior violates a contract. No production code or test was changed; no failing fixture was manufactured.
 
 ## Pinned baseline and ownership
 
@@ -10,17 +10,19 @@ Disposition: **reproduced as a source-level ordering observation; no correctness
 
 ## Observed source behavior
 
-At `022406c762da89f7221490c0ba5c323c2953dfb6`, `src/memory/snapshot.rs` uses SeqCst in the five historical sequence-publication operations:
+At `022406c762da89f7221490c0ba5c323c2953dfb6`, `src/memory/snapshot.rs` uses SeqCst in the five historical sequence-counter operations:
 
-1. `next_sequence`: `reserved_sequence.fetch_add(1, ...)` (line 25).
-2. `observe`: `reserved_sequence.fetch_max(sequence, ...)` (line 29).
-3. `observe`: `latest_sequence.load(...)` before its update loop (line 30).
-4. `observe`: `latest_sequence.compare_exchange(...)`, with SeqCst success and failure orderings (lines 32–36).
-5. `snapshot`: `latest_sequence.load(...)` (line 46).
+1. `next_sequence` reserves the next value: `reserved_sequence.fetch_add(1, ...)` (line 25).
+2. `observe` advances the reservation watermark: `reserved_sequence.fetch_max(sequence, ...)` (line 29).
+3. `observe` reads the latest-sequence publication state before its update loop: `latest_sequence.load(...)` (line 30).
+4. `observe` publishes a higher latest sequence with `latest_sequence.compare_exchange(...)`, using SeqCst success and failure orderings (lines 32–36).
+5. `snapshot` reads the latest sequence: `latest_sequence.load(...)` (line 46).
 
-The same file also uses SeqCst for the separate `next_pin_id` counter in `try_pin` (lines 59 and 63) and in pin-exhaustion tests. That counter is outside the historical five sequence-operation claim. The code and current tests establish pin exhaustion and concurrent pin-ID uniqueness; they do not state an independent expected inter-thread publication ordering for `next_sequence`/`observe`/`snapshot` or establish that weakening any operation preserves it. No before/after result exists because no ordering change was made.
+Thus the historical five include reservation and watermark operations as well as latest-sequence publication and reads; they are not five publication operations.
 
-The historical observation is therefore present at the current source level, but the phrase “where AcqRel suffices” is not verified: there is no approved access/ordering contract or independent schedule oracle supporting that conclusion. Since `observe` participates in engine sequence publication and `snapshot` supplies reader views, changing orderings without that contract would be an unsupported semantic decision.
+The same file also uses SeqCst for the separate `next_pin_id` counter in `try_pin` (lines 59 and 63) and in pin-exhaustion tests. That counter is outside the historical five sequence-counter operations. The code and current tests establish pin exhaustion and concurrent pin-ID uniqueness; they do not state an independent expected ordering between reservation/watermark operations and latest-sequence publication/reads, or establish that weakening any operation preserves it. No before/after result exists because no ordering change was made.
+
+The historical observation is therefore present at the current source level, but the phrase “where AcqRel suffices” is not verified: there is no approved access/ordering contract or independent schedule oracle supporting that conclusion. `fetch_add` reserves sequence values, `fetch_max` advances the reservation watermark, `observe` updates latest-sequence publication state, and `snapshot` reads that state. Changing orderings across these roles without the contract would be an unsupported semantic decision.
 
 ## Executed validation
 
@@ -30,7 +32,7 @@ Attempted from the isolated worktree at the pinned main SHA:
 cargo test --locked --jobs 2 --lib memory::snapshot::tests
 ```
 
-Observed: exit 0; `3 passed; 0 failed; 0 ignored; 760 filtered out`. Dependency compilation preceded the test run. These existing tests cover pin exhaustion, concurrent pin-ID uniqueness and allocating engine routes; they do not independently establish the required ordering of sequence publication or that weaker ordering suffices. No benchmark or failing fixture is claimed.
+Observed: exit 0; `3 passed; 0 failed; 0 ignored; 760 filtered out`. Dependency compilation preceded the test run. These existing tests cover pin exhaustion, concurrent pin-ID uniqueness and allocating engine routes; they do not independently establish ordering requirements for reservation/watermark operations or latest-sequence publication/reads, nor that weaker ordering suffices. No benchmark or failing fixture is claimed.
 
 ## Follow-up and limits
 
