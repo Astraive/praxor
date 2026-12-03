@@ -63,9 +63,9 @@ fn m47_duplicate_term_delete_captures_bm25_effect() {
 - Parent-run command: `CARGO_TARGET_DIR=/tmp/praxor-target-m0 CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked --jobs 2 --test m47_runtime_repro -- --nocapture`.
 - Parent-run result: 1 passed, 0 failed.
 - Before: `red=[RecordId(1), RecordId(2)]`, `fox=[RecordId(1)]`, `dog=[RecordId(2)]`, `bm25_stats=(2,4,2.0)`.
-- After: `red=[]`, `fox=[RecordId(1)]`, `dog=[RecordId(2)]`, `bm25_stats=(0,0,0.0)`, `search_ranked("fox")=[(RecordId(1),-0.0)]`.
+- After: `red=[]`, `fox=[RecordId(1)]`, `dog=[RecordId(2)]`, `bm25_stats=(0,0,0.0)`, `fox_ranked=[(RecordId(1), 0.0)]`.
 
-Observed result: deleting `red` leaves the `fox` and `dog` postings while removing BM25 tracking for both records; searching the surviving `fox` posting returns a score printed as `-0.0` by Debug. The source assertion compares that score to `0.0`, which succeeds because IEEE-754 signed zero values compare equal.
+Observed result: deleting `red` leaves the `fox` and `dog` postings while removing BM25 tracking for both records; searching the surviving `fox` posting returns a score printed as `0.0` by Debug. The source assertion compares that score to `0.0` and succeeds.
 
 Source-derived interpretation: the implementation processes all record IDs in the deleted term mapping and removes their BM25 tracking while retaining unrelated term postings. This reproduces the historical BM25-tracking removal. The runtime finding is evidence, not a contract determination: no approved owner decision establishes whether term-wide administrative deletion should purge all BM25 state.
 
