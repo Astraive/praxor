@@ -14,7 +14,41 @@ Both cases are encoded with `encode_binary_snapshot` (therefore have a valid sna
 - Valid control: that node's adjacency is `[[]]` (no neighbors).
 - Smallest invalid reference: identical one-node graph, adjacency `[[1]]`. Its only valid node index is `0`, so `1` is out of range.
 
-The temporary probe test iterated those two inputs, encoded each with the production encoder, and invoked the production decoder. It was removed after the evidence run; no probe source or scratch fixture remains in the worktree.
+The temporary test source was removed after the evidence run; no probe source or scratch fixture remains in the worktree. To recreate it, temporarily append this module to `src/index/hnsw/mod.rs`:
+
+```rust
+#[cfg(test)]
+mod m40_probe {
+    use super::*;
+
+    #[test]
+    fn neighbor_index_reproduction() {
+        for (name, neighbors) in [("valid", vec![]), ("smallest_invalid", vec![1])] {
+            let snapshot = OnDisk {
+                config: HnswConfig::default(),
+                graphs: HashMap::from([(
+                    1,
+                    HnswGraph {
+                        nodes: vec![GraphNode {
+                            rid: RecordId(1),
+                            vector: vec![0.0],
+                            level: 0,
+                            neighbors: vec![neighbors],
+                        }],
+                        entry_point: Some(0),
+                        max_level: 0,
+                    },
+                )]),
+            };
+            let bytes = encode_binary_snapshot(&snapshot);
+            let decoded = decode_binary_snapshot(&bytes, Path::new("m40-probe.hnsw")).unwrap();
+            println!("{name}: accepted neighbor lists {:?}", decoded.graphs[&1].nodes[0].neighbors);
+        }
+    }
+}
+```
+
+The harness encodes the logical fixture through the production encoder and invokes the production decoder, so it does not rely on a hand-built header or invalid checksum.
 
 ## Exact probe and result
 
