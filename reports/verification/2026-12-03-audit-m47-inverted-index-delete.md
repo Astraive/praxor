@@ -2,7 +2,7 @@
 
 Issue: [Praxor #165](https://github.com/Astraive/praxor/issues/165)  
 Existing implementation task: [Praxor #506 — Separate document removal from term-wide deletion](https://github.com/Astraive/praxor/issues/506)  
-Source revision: `022406c762da89f7221490c0ba5c323c2953dfb6` (`origin/main` and this worktree `HEAD` at inspection)
+Code-tested revision: `0800cd1a663b2c7ca534f81b9be55e1dd8a91a39`
 
 ## Current owner and callers
 
@@ -18,29 +18,26 @@ LSP navigation was attempted, but this checkout has no configured language serve
 
 Under the current `IndexPlugin` API, `delete(key)` removes the mapping for that key. For an inverted index, the term key maps to a set of records; term-wide deletion therefore matches the present API shape. Existing test coverage also describes deleting a term as removing all records containing it from BM25 tracking, although its fixture has only one record.
 
-The `docs/RETRIEVAL_ENGINE.md#Full-text scoring` reference in #506 is absent at this revision, and source search found no separate current deletion contract. The contract below therefore comes from the API comments and existing test assertion.
+The `docs/RETRIEVAL_ENGINE.md#Full-text scoring` reference in #506 is absent at this revision, and source search found no separate current deletion contract. The runtime behavior below is observed; its interpretation is limited by the absence of an approved contract for term-wide deletion's effect on BM25 tracking.
 
+Exact parent-run reproduction:
 
-Minimal source-traced fixture (not executed):
+- Fixture: `index_text("red fox", RecordId(1)); index_text("red dog", RecordId(2)); delete(b"red")`.
+- Command: `CARGO_TARGET_DIR=/tmp/praxor-target-m0 CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked --jobs 2 --test m47_runtime_repro -- --nocapture`.
+- Result: 1 passed, 0 failed.
+- Before: `red=[RecordId(1), RecordId(2)]`, `fox=[RecordId(1)]`, `dog=[RecordId(2)]`, `bm25_stats=(2,4,2.0)`.
+- After: `red=[]`, `fox=[RecordId(1)]`, `dog=[RecordId(2)]`, `bm25_stats=(0,0,0.0)`, `search_ranked("fox")=[(RecordId(1),0.0)]`.
 
-```rust
-let mut index = InvertedIndex::new("m47");
-index.index_text("red fox", RecordId(1));
-index.index_text("red dog", RecordId(2));
-index.delete(b"red")?;
-```
+Observed result: deleting `red` leaves the `fox` and `dog` postings while removing BM25 tracking for both records; searching the surviving `fox` posting returns score `0.0`.
 
-Before deletion, the postings are `red=[1,2]`, `fox=[1]`, `dog=[2]`, with `doc_count=2` and `total_terms=4`.
+Source-derived interpretation: the implementation processes all record IDs in the deleted term mapping and removes their BM25 tracking while retaining unrelated term postings. This reproduces the historical BM25-tracking removal. The runtime finding is evidence, not a contract determination: no approved owner decision establishes whether term-wide administrative deletion should purge all BM25 state.
 
-- Expected under the current key-level API: deleting `red` removes the `red` mapping. The API does not identify one RID to preserve.
-- Source-traced result: `red=[]`, `fox=[1]`, `dog=[2]`, `doc_count=0`, `total_terms=0`. The implementation collects every RID in `red`, removes BM25 tracking for each, removes the `red` posting, and retains postings for other terms. These values are derived from the current source and were not observed in a runtime execution.
-
-A document-scoped contract has a different expected result: removing record 1 from the same corpus should leave `red=[2]`, `dog=[2]`, `fox=[]`, and `doc_count=1`. Current `delete(b"red")` cannot express that operation; it removes the term mapping instead. The existing #506 task already owns this capability gap and specifies document-scoped removal/replacement while retaining term-wide deletion as an explicit administrative operation. Do not create a duplicate implementation issue.
+A document-scoped contract has a different expected result: removing record 1 from the same corpus should leave `red=[2]`, `dog=[2]`, `fox=[]`, and `doc_count=1`. Current `delete(b"red")` cannot express that operation; it removes the term mapping instead. Existing #506 already owns document-scoped removal/replacement with the A/B shared-term fixture and counter reconciliation. Link #506; do not create a duplicate implementation issue or claim a fix.
 
 ## Disposition and remaining limits
 
-The historical all-documents behavior is present in the current source, but it is not a demonstrated violation of the current `delete(key)` contract. The mismatch is between term-wide deletion and the separately tracked document-scoped operation in #506. This is not a fixed/superseded disposition: current main has no document-scoped delete API, and the focused runtime reproduction remains unrun.
+The audit finding is reproduced at code-tested revision `0800cd1a663b2c7ca534f81b9be55e1dd8a91a39`; this is an evidence update, not an implementation change or a readiness/relationship determination. Term-wide versus document-scoped semantics, and the intended BM25 effects of administrative term deletion, require an approved owner decision. #506 is the related implementation owner for document-scoped removal/replacement; no duplicate issue is proposed.
 
-No implementation semantics, issue readiness, labels, or native issue relationships were changed. #165 remains open and Draft. Its tracked Poiesis #70 → #16 prerequisite chain is not completed by this evidence; direct reads of those issue URLs returned 404 in this session, so no upstream completion is asserted. The historical `FULL_AUDIT_REPORT.md` citation is treated only as the origin of the claim, not current evidence.
+No implementation semantics, issue readiness, labels, or native issue relationships were changed. #165 remains open and Draft. Its tracked Poiesis #70 → #16 prerequisite chain remains unresolved. Both upstream issues are currently OPEN and readable: [Poiesis #70](https://github.com/poiesis/poiesis/issues/70) and [Poiesis #16](https://github.com/poiesis/poiesis/issues/16); no completion is asserted. The historical `FULL_AUDIT_REPORT.md` reference remains a separate 404 limitation and is treated only as the origin of the claim, not current evidence.
 
-Tests, lint, and formatting were not run, as requested; the parent will run the focused reproduction after edits settle. Independent review and specification approval remain pending.
+Tests, lint, and formatting were not run by this subagent, as requested. Independent review and specification approval remain pending.
