@@ -1,0 +1,42 @@
+# PRX-AUD-M40: HNSW neighbor-index deserialization evidence
+
+## Disposition
+
+The finding is reproducible at Praxor `022406c762da89f7221490c0ba5c323c2953dfb6` (the checkout's `origin/main`/`origin/HEAD` when probed). The current canonical persisted graph snapshot decoder is `src/index/hnsw/mod.rs:500-597`. It reads `node_count`, then reads each adjacency index as a `u32` and appends it at lines 571-578 without checking the index against the graph's node count. `decode_binary_snapshot` consequently returns an `OnDisk` graph containing an impossible index.
+
+The old audit path is still present at this revision, not a retired module. This report records evidence only; it does not repair the decoder. The narrow implementation follow-up is [#840](https://github.com/Astraive/praxor/issues/840).
+
+## Minimal fixture
+
+Both cases are encoded with `encode_binary_snapshot` (therefore have a valid snapshot header, payload length, and CRC32C) and passed directly to `decode_binary_snapshot`:
+
+- Common graph: default `HnswConfig`; one graph of dimension 1; entry point `Some(0)`; max level 0; one node (`RecordId(1)`, vector `[0.0]`, level 0); one adjacency layer.
+- Valid control: that node's adjacency is `[[]]` (no neighbors).
+- Smallest invalid reference: identical one-node graph, adjacency `[[1]]`. Its only valid node index is `0`, so `1` is out of range.
+
+The temporary probe test iterated those two inputs, encoded each with the production encoder, and invoked the production decoder. It was removed after the evidence run; no probe source or scratch fixture remains in the worktree.
+
+## Exact probe and result
+
+Command, from the repository root (the test was added temporarily as `index::hnsw::m40_probe::neighbor_index_reproduction`):
+
+```sh
+cargo test --locked --lib index::hnsw::m40_probe::neighbor_index_reproduction -- --nocapture
+```
+
+Observed output:
+
+```text
+running 1 test
+valid: accepted neighbor lists [[]]
+smallest_invalid: accepted neighbor lists [[1]]
+test index::hnsw::m40_probe::neighbor_index_reproduction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 763 filtered out; finished in 0.00s
+```
+
+Process exit status: `0`. This is direct decoder evidence; it does not claim a separate public API/open-path test or prove safety of later search with the corrupt graph.
+
+## Issue relationships and remaining gate
+
+Issue [#162](https://github.com/Astraive/praxor/issues/162) remains blocked by [Poiesis #69](https://github.com/Astraive/poiesis/issues/69) and remains a child of [#107](https://github.com/Astraive/praxor/issues/107). Its acceptance checkbox is intentionally not checked: the upstream owner prerequisite is still open. The implementation follow-up #840 captures the bounded fix and regression expectation, without claiming the spike implements it.
