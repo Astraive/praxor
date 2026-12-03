@@ -41,4 +41,4 @@ No full suite, formatter, Clippy, Windows run, stress loop, or historical failin
 
 No runtime change or new implementation issue is justified by this current-head reproduction. The evidence supports “not reproduced on current main” for the narrow CAS-versus-earlier-regular-write schedule, not “the historical H11 was never present.”
 
-As of 2026-12-03, GitHub reports issue #154 OPEN, parent #107, and natively blocked by [Poiesis #69](https://github.com/Astraive/poiesis/issues/69). This PR is evidence-only and must not close #154 or clear that blocker. Full acceptance remains open pending the blocker/owner gate and independent review. No native issue relationship was changed.
+As of 2026-12-03, GitHub reports issue #154 OPEN, parent #107, and natively blocked by [Poiesis #69](https://github.com/Astraive/poiesis/issues/69). This PR is evidence-only and must not close #154 or clear that blocker. Full acceptance remains open pending the blocker/owner gate. Independent review of PR #853 found no actionable findings. No native issue relationship was changed.
