@@ -24,7 +24,13 @@ The parent ran the following temporary integration test at the pinned source rev
 CARGO_TARGET_DIR=/tmp/praxor-target-m0 CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked --jobs 2 --test m48_runtime_repro -- --nocapture
 ```
 
-Observed test result: **1 passed, 0 failed**. The plain input returned `Ok(LogicalPlan { ... mutation: Some(Update { key: "w1", attributes: {"label": String("plain")} }) ... })`. The comma input returned `Err(Query("assignment 'b' must use key=value"))`.
+Observed test result: **1 passed, 0 failed**. Exact plain output:
+
+```text
+plain=Ok(LogicalPlan { language: Sql, operation: Update, collection: "widgets", filter: None, filter_expression: None, joins: [], full_text: None, vector: None, traversal: None, rank_by: None, order_by: None, limit: None, offset: None, distinct: false, group_by: None, having: None, as_of: None, mutation: Some(Update { key: "w1", attributes: {"label": String("plain")} }), ddl: None, explain_analyze: false, ctes: [], window_functions: [], params: QueryParams { positional: [], named: {} } })
+```
+
+The comma input returned exactly `comma=Err(Query("assignment 'b' must use key=value"))`.
 
 The temporary test file `tests/m48_runtime_repro.rs` was removed after the run. The following is its complete source for a rerun; this is an observed-behavior diagnostic, **not a conformance test**:
 
