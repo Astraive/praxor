@@ -3,7 +3,7 @@
 Status: Draft evidence report; implementation decision unresolved
 Issue: [Praxor #169](https://github.com/Astraive/praxor/issues/169) — open
 Follow-up decision: [Praxor #832](https://github.com/Astraive/praxor/issues/832) — blocked by [Poiesis #70](https://github.com/Astraive/poiesis/issues/70)
-Tested source revision: `022406c762da89f7221490cba5c323c2953dfb6`
+Tested source revision: `022406c762da89f7221490c0ba5c323c2953dfb6`
 
 ## Summary
 
@@ -35,7 +35,7 @@ Exact output:
 left=RecordId { collection: "a:b", key: "c" } key="a:b:c" physical=RecordId(0); right=RecordId { collection: "a", key: "b:c" } key="a:b:c" physical=RecordId(0); len=1 reverse=Some(RecordId { collection: "a", key: "b:c" })
 ```
 
-The fixture established `left != right`, equal storage keys, equal resolved physical IDs, directory length one, and `lookup(left_physical) == Some(right)`. The observation is limited to the stated source revision and fixture; it does not establish the approved semantics for colon-containing components.
+The fixture established `left != right`, equal storage keys, equal resolved physical IDs, directory length one, and `lookup(left_physical) == Some(right)`. The observation is limited to the stated source revision `022406c762da89f7221490c0ba5c323c2953dfb6` and fixture; it does not establish the approved semantics for colon-containing components.
 
 ## Required decision and compatibility boundary
 
