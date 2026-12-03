@@ -20,9 +20,9 @@ The source line at `src/io/compression.rs:16` is present in the pinned current s
 
 ## Disposition and remaining boundary
 
-The generic Zstd decoder's fixed 128 MiB ceiling and preallocation strategy remain current; the separate segment decoder has a stricter outer-length boundary. A focused implementation follow-up is [#836](https://github.com/Astraive/praxor/issues/836), dependent on owner policy [#70](https://github.com/Astraive/praxor/issues/70). It asks the owner to settle generic accelerator output/memory semantics and then add a regression, rather than reusing the segment policy without authorization. No additional fix issue was found before opening #836. #164 remains open with its existing dependency and parent relationships unchanged.
+The generic Zstd decoder's fixed 128 MiB ceiling and preallocation strategy remain current; the separate segment decoder has a stricter outer-length boundary. A focused implementation follow-up is [#836](https://github.com/Astraive/praxor/issues/836), dependent on the canonical owner prerequisite [POI-DEP-F955C6EA-006](https://github.com/Astraive/poiesis/issues/70). It asks the owner to settle generic accelerator output/memory semantics and then add a regression, rather than reusing the segment policy without authorization. No additional fix issue was found before opening #836. #164 remains open with its existing dependency and parent relationships unchanged.
 
 ## Acceptance criteria evidence
 
 1. **Pinned disposition:** current source commit, locked API and feature configuration, focused roundtrip command/result, and limitations are recorded above. The generic boundary is still present; the segment-specific decoder is a distinct bounded implementation.
-2. **Owning follow-up:** #836 tracks the generic decoder policy/regression and names #70 as prerequisite; this report distinguishes it from the segment path and does not claim a fix or measured allocator result.
+2. **Owning follow-up:** #836 tracks the generic decoder policy/regression and names [POI-DEP-F955C6EA-006](https://github.com/Astraive/poiesis/issues/70) as the canonical prerequisite; this report distinguishes it from the segment path and does not claim a fix or measured allocator result.
