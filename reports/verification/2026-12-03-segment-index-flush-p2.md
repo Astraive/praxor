@@ -28,7 +28,7 @@ git ls-remote origin refs/heads/main
 022406c762da89f7221490c0ba5c323c2953dfb6	refs/heads/main
 ```
 
-The line-1371 write is the ordinary flush's in-memory install; the read at line 273 belongs to engine open. The other `SegmentReader::read` shown above is the replacement-segment validation/rebuild in compaction, not a whole-index read after flush. No test, benchmark, syscall counter, or runtime I/O probe was run; source inspection is the oracle here, so this disposition neither measures the factor nor asserts a latency or total-I/O improvement.
+The line-1371 write is the ordinary flush's in-memory install; the read at line 273 belongs to engine open. A separate compaction `SegmentReader::read` at `engine.rs:1660-1670` reads the replacement segment and rebuilds its map, which is swapped at line 1713; it is not a whole-index read after ordinary flush. No test, benchmark, syscall counter, or runtime I/O probe was run; source inspection is the oracle here, so this disposition neither measures the factor nor asserts a latency or total-I/O improvement.
 
 ## Ownership and relationships
 
