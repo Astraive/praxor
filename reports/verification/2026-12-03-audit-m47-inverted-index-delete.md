@@ -22,9 +22,46 @@ The `docs/RETRIEVAL_ENGINE.md#Full-text scoring` reference in #506 is absent at 
 
 Exact parent-run reproduction:
 
-- Fixture: `index_text("red fox", RecordId(1)); index_text("red dog", RecordId(2)); delete(b"red")`.
-- Command: `CARGO_TARGET_DIR=/tmp/praxor-target-m0 CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked --jobs 2 --test m47_runtime_repro -- --nocapture`.
-- Result: 1 passed, 0 failed.
+The complete reproducer is retained below as a report fixture, not a committed test target. Copy it to `tests/m47_runtime_repro.rs` to rerun. The parent-run command used this exact harness at code head `0800cd1a663b2c7ca534f81b9be55e1dd8a91a39`.
+
+```rust
+use praxis::index::IndexPlugin;
+use praxis::{InvertedIndex, RecordId};
+
+#[test]
+fn m47_duplicate_term_delete_captures_bm25_effect() {
+    let mut index = InvertedIndex::new("m47-runtime-repro");
+    index.index_text("red fox", RecordId(1));
+    index.index_text("red dog", RecordId(2));
+    let before = index.bm25_stats();
+    println!(
+        "before: red={:?}, fox={:?}, dog={:?}, bm25_stats={before:?}",
+        index.postings("red"),
+        index.postings("fox"),
+        index.postings("dog")
+    );
+    assert_eq!(before, (2, 4, 2.0));
+
+    index.delete(b"red").unwrap();
+    let after = index.bm25_stats();
+    let fox_ranked = index.search_ranked("fox");
+    println!(
+        "after: red={:?}, fox={:?}, dog={:?}, bm25_stats={after:?}, fox_ranked={fox_ranked:?}",
+        index.postings("red"),
+        index.postings("fox"),
+        index.postings("dog")
+    );
+    assert!(index.postings("red").is_empty());
+    assert_eq!(index.postings("fox"), vec![RecordId(1)]);
+    assert_eq!(index.postings("dog"), vec![RecordId(2)]);
+    assert_eq!(after, (0, 0, 0.0));
+    assert_eq!(fox_ranked.first().map(|(rid, _)| *rid), Some(RecordId(1)));
+    assert_eq!(fox_ranked.first().map(|(_, score)| *score), Some(0.0));
+}
+```
+
+- Parent-run command: `CARGO_TARGET_DIR=/tmp/praxor-target-m0 CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked --jobs 2 --test m47_runtime_repro -- --nocapture`.
+- Parent-run result: 1 passed, 0 failed.
 - Before: `red=[RecordId(1), RecordId(2)]`, `fox=[RecordId(1)]`, `dog=[RecordId(2)]`, `bm25_stats=(2,4,2.0)`.
 - After: `red=[]`, `fox=[RecordId(1)]`, `dog=[RecordId(2)]`, `bm25_stats=(0,0,0.0)`, `search_ranked("fox")=[(RecordId(1),0.0)]`.
 
@@ -33,6 +70,7 @@ Observed result: deleting `red` leaves the `fox` and `dog` postings while removi
 Source-derived interpretation: the implementation processes all record IDs in the deleted term mapping and removes their BM25 tracking while retaining unrelated term postings. This reproduces the historical BM25-tracking removal. The runtime finding is evidence, not a contract determination: no approved owner decision establishes whether term-wide administrative deletion should purge all BM25 state.
 
 A document-scoped contract has a different expected result: removing record 1 from the same corpus should leave `red=[2]`, `dog=[2]`, `fox=[]`, and `doc_count=1`. Current `delete(b"red")` cannot express that operation; it removes the term mapping instead. Existing #506 already owns document-scoped removal/replacement with the A/B shared-term fixture and counter reconciliation. Link #506; do not create a duplicate implementation issue or claim a fix.
+
 
 ## Disposition and remaining limits
 
