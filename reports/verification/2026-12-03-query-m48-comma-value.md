@@ -1,0 +1,56 @@
+# M48 assignment comma-value runtime evidence
+
+Status: observed-behavior diagnostic; no parser contract decision
+Owner: Astraive/praxor
+Issue: https://github.com/Astraive/praxor/issues/166
+Follow-up decision issue: https://github.com/Astraive/praxor/issues/828
+Evidence source revision: `022406c762da89f7221490c0ba5c323c2953dfb6`
+
+## Summary
+
+At the pinned source revision, the simple assignment parses, while a comma in a quoted assignment value currently returns a query error. This is a current behavior observation only: it does not claim the output violates an approved contract, and it prescribes no parser grammar. Whether commas inside quoted assignment values are supported remains subject to the pending owner decision in [Poiesis #70](https://github.com/Astraive/poiesis/issues/70). Implementation should wait for that decision.
+
+## Source path
+
+`QueryParser::parse` in `src/query/parser.rs` dispatches mutation input to `parse_sql_mutation`; the `UPDATE` path tokenizes the query and passes the tokens after `SET` to `parse_assignments`. `parse_assignments` maps tokens through `token_text`, joins their text with spaces, then splits that joined string on commas. The tokenizer represents quoted strings as `Token::String` and exposes their contents as token text without the quote delimiters. Thus, for the input below, the joined text no longer preserves the quoted literal boundary before comma splitting; the suffix `b` is treated as a separate assignment and rejected because it has no `key=value` form.
+
+Relevant source: [`src/query/parser.rs` at the evidence revision](https://github.com/Astraive/praxor/blob/022406c762da89f7221490c0ba5c323c2953dfb6/src/query/parser.rs#L363-L396) and [`parse_assignments`](https://github.com/Astraive/praxor/blob/022406c762da89f7221490c0ba5c323c2953dfb6/src/query/parser.rs#L912-L945); tokenization is in [`src/query/tokenizer.rs`](https://github.com/Astraive/praxor/blob/022406c762da89f7221490c0ba5c323c2953dfb6/src/query/tokenizer.rs#L28-L77).
+
+## Parent-run reproduction
+
+The parent ran the following temporary integration test at the pinned source revision:
+
+```text
+CARGO_TARGET_DIR=/tmp/praxor-target-m0 CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked --jobs 2 --test m48_runtime_repro -- --nocapture
+```
+
+Observed test result: **1 passed, 0 failed**. The plain input returned `Ok(LogicalPlan { ... mutation: Some(Update { key: "w1", attributes: {"label": String("plain")} }) ... })`. The comma input returned `Err(Query("assignment 'b' must use key=value"))`.
+
+The temporary test file `tests/m48_runtime_repro.rs` was removed after the run. The following is its complete source for a rerun; this is an observed-behavior diagnostic, **not a conformance test**:
+
+```rust
+use praxis::query::parser::QueryParser;
+
+#[test]
+fn m48_current_assignment_behavior() {
+    let plain = QueryParser::parse("UPDATE widgets w1 SET label = 'plain'");
+    println!("plain={plain:?}");
+    assert!(plain.is_ok(), "simple value should parse: {plain:?}");
+
+    let comma = QueryParser::parse("UPDATE widgets w1 SET label = 'a,b'");
+    println!("comma={comma:?}");
+    let error = comma.unwrap_err().to_string();
+    assert!(
+        error.contains("assignment 'b' must use key=value"),
+        "unexpected comma-value result: {error}"
+    );
+}
+```
+
+## Decision and tracking
+
+[Praxor #828](https://github.com/Astraive/praxor/issues/828) records the owner decision needed before any implementation issue is considered ready. It is natively blocked by [Poiesis #70](https://github.com/Astraive/poiesis/issues/70). No parser behavior was changed by this report. Issue #166 remains open and its upstream dependency remains in place.
+
+## Verification and limitations
+
+This report records the parent-run command and output above; this documentation change did not rerun tests, builds, lint, formatting, or governance checks. The evidence establishes only the observed behavior at the named commit for these two inputs. It does not establish intended semantics, promise behavior for other values, or conclude that the observed error violates a contract.
