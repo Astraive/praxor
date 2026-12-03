@@ -1,6 +1,6 @@
 # Praxor API documentation TODO 6.5 — evidence disposition (2026-12-03 UTC)
 
-**Disposition: current documentation is partial; owner policy is unresolved.** This report records the evidence for [Praxor #170](https://github.com/Astraive/praxor/issues/170) at source revision `022406c762da89f7221490cba5c323c2953dfb6`. It is not an implementation, an approval of broad documentation requirements, or a claim that documentation is complete. Issue #170 remains open.
+**Disposition: current documentation is partial; owner policy is unresolved.** This report records the evidence for [Praxor #170](https://github.com/Astraive/praxor/issues/170) at source revision `022406c762da89f7221490c0ba5c323c2953dfb6`. It is not an implementation, an approval of broad documentation requirements, or a claim that documentation is complete. Issue #170 remains open.
 
 ## Historical source limitation
 
@@ -8,7 +8,7 @@ The ticket quotes the historical Poiesis `AUDIT_TODO.md` §Phase 6 / ID 6.5, “
 
 ## Current source evidence
 
-At `022406c762da89f7221490cba5c323c2953dfb6`:
+At `022406c762da89f7221490c0ba5c323c2953dfb6`:
 
 - `src/lib.rs:1-9` describes a stable public surface and distinguishes other exported modules as experimental internals. This distinction makes the scope of a whole-crate public-item requirement material.
 - `src/config/config.rs:5` (`DEFAULT_PAGE_SIZE`) and `:24` (`PraxisConfig`) have no item comments. Its public fields at `:25-49` are also uncommented. `PraxisConfig` is re-exported from `src/lib.rs:59`.
