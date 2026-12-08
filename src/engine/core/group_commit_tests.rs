@@ -469,6 +469,70 @@ fn cas_rejects_when_prior_optimistic_commit_changes_expected_value() {
 }
 
 #[test]
+fn optimistic_conflict_reports_first_key_and_publishes_nothing() {
+    let (_dir, config, engine) = engine();
+    engine.put("a", "seed-a").unwrap();
+    engine.put("b", "seed-b").unwrap();
+
+    // Snapshot barrier: the transaction pins sequence 2 before staging.
+    let mut transaction = engine.begin_transaction();
+    transaction.put("a", "txn-a");
+    transaction.put("b", "txn-b");
+    transaction.put("c", "txn-c");
+
+    // Both staged keys `a` and `b` change externally; `c` does not.
+    engine.put("a", "external-a").unwrap();
+    engine.put("b", "external-b").unwrap();
+
+    // Validation walks the write set in batch order, so the first
+    // conflicting key is reported deterministically.
+    assert!(matches!(
+        transaction.commit(),
+        Err(crate::errors::PraxisError::TransactionConflict { cf, key })
+            if cf == "default" && key == "a"
+    ));
+
+    // Nothing was published: external values stand and the untouched
+    // staged key `c` is absent, also after reopen.
+    assert_eq!(engine.get("a").unwrap().unwrap().as_ref(), b"external-a");
+    assert_eq!(engine.get("b").unwrap().unwrap().as_ref(), b"external-b");
+    assert_eq!(engine.get("c").unwrap(), None);
+    assert_eq!(engine.snapshot().sequence, 4);
+    drop(engine);
+    let engine = PraxisEngine::open(config).unwrap();
+    assert_eq!(engine.get("a").unwrap().unwrap().as_ref(), b"external-a");
+    assert_eq!(engine.get("b").unwrap().unwrap().as_ref(), b"external-b");
+    assert_eq!(engine.get("c").unwrap(), None);
+}
+
+/// Pins current policy pending D1 owner decision: optimistic validation
+/// is write-write OCC only (`validate_transaction_conflicts` checks the
+/// staged write set; `OptimisticTransaction::get` records no read set).
+/// A transaction that read a key changed externally, but whose write set
+/// is disjoint from that key, commits. This test asserts the observed
+/// current behavior only; it does NOT assert serializable intent.
+#[test]
+fn optimistic_disjoint_read_commits_under_current_write_write_policy_pending_d1() {
+    let (_dir, _config, engine) = engine();
+    engine.put("read-key", "a0").unwrap();
+    engine.put("write-key", "b0").unwrap();
+
+    let mut transaction = engine.begin_transaction();
+    assert_eq!(
+        transaction.get("read-key").unwrap().unwrap().as_ref(),
+        b"a0"
+    );
+    transaction.put("write-key", "b-txn");
+
+    // External change to the read key only (write set stays disjoint).
+    engine.put("read-key", "a1").unwrap();
+
+    assert_eq!(transaction.commit().unwrap(), 4);
+    assert_eq!(engine.get("write-key").unwrap().unwrap().as_ref(), b"b-txn");
+    assert_eq!(engine.get("read-key").unwrap().unwrap().as_ref(), b"a1");
+}
+
+#[test]
 fn optimistic_conflicts_and_pins_survive_queued_commit() {
     let (_dir, _config, engine) = engine();
     let mut first = engine.begin_transaction();
