@@ -3,6 +3,7 @@
 Evidence checkpoint: merged main `4a276cfaca0ee6291f965f8788e0d8ca905c7682`, read on 2026-11-06. This is a capability map with explicit limits. It is not a release certification or a claim that all historical checks were rerun today.
 
 [PR 103](https://github.com/Astraive/praxor/pull/103), “map remaining Praxor release work,” was **open and draft** at this checkpoint. Its head is not merged-main evidence. The native [engine epic](https://github.com/Astraive/praxor/issues/3), [SuperDB master issue](https://github.com/Astraive/poiesis/issues/8) and [Project 2](https://github.com/orgs/Astraive/projects/2) remain the delivery references.
+Its dated subordinate snapshot is [PRAXOR_COMPLETION_STATUS.md](PRAXOR_COMPLETION_STATUS.md), with counts bound to its stated fetch pin rather than current status.
 
 ## Merged bounded foundations
 
