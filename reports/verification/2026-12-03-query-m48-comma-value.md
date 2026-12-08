@@ -5,6 +5,7 @@ Owner: Astraive/praxor
 Issue: https://github.com/Astraive/praxor/issues/166
 Follow-up decision issue: https://github.com/Astraive/praxor/issues/828
 Evidence source revision: `022406c762da89f7221490c0ba5c323c2953dfb6`
+Sync rerun revision: `599536d762ba148741e78eab95a6c47ae6edbdb8` (merge of `origin/main` at `e8a1a521c72edb63dce6cba44ada22c976e8c3b3` into PR head `d41fcbf467e6a97fe57d37781f8df7ebdef93cd4`; `git diff 022406c762da89f7221490c0ba5c323c2953dfb6..e8a1a521c72edb63dce6cba44ada22c976e8c3b3 -- src/query/parser.rs src/query/tokenizer.rs` is empty)
 
 ## Summary
 
@@ -12,7 +13,7 @@ At the pinned source revision, the simple assignment parses, while a comma in a 
 
 ## Source path
 
-`QueryParser::parse` in `src/query/parser.rs` dispatches mutation input to `parse_sql_mutation`; the `UPDATE` path tokenizes the query and passes the tokens after `SET` to `parse_assignments`. `parse_assignments` maps tokens through `token_text`, joins their text with spaces, then splits that joined string on commas. The tokenizer represents quoted strings as `Token::String` and exposes their contents as token text without the quote delimiters. Thus, for the input below, the joined text no longer preserves the quoted literal boundary before comma splitting; the suffix `b` is treated as a separate assignment and rejected because it has no `key=value` form.
+`QueryParser::parse` in `src/query/parser.rs` dispatches mutation input to `parse_sql_mutation`; the `UPDATE` path tokenizes the query and passes the tokens after `SET` to `parse_assignments`. The `INSERT` path in the same function (`src/query/parser.rs:381` at the sync rerun revision) passes the tokens after its `SET` token to the same `parse_assignments` call, so any future fix after the #828 decision must scope both the INSERT (:381) and UPDATE (:391) callers, not only the UPDATE example below. `parse_assignments` maps tokens through `token_text`, joins their text with spaces, then splits that joined string on commas. The tokenizer represents quoted strings as `Token::String` and exposes their contents as token text without the quote delimiters. Thus, for the input below, the joined text no longer preserves the quoted literal boundary before comma splitting; the suffix `b` is treated as a separate assignment and rejected because it has no `key=value` form.
 
 Relevant source: [`src/query/parser.rs` at the evidence revision](https://github.com/Astraive/praxor/blob/022406c762da89f7221490c0ba5c323c2953dfb6/src/query/parser.rs#L363-L396) and [`parse_assignments`](https://github.com/Astraive/praxor/blob/022406c762da89f7221490c0ba5c323c2953dfb6/src/query/parser.rs#L912-L945); tokenization is in [`src/query/tokenizer.rs`](https://github.com/Astraive/praxor/blob/022406c762da89f7221490c0ba5c323c2953dfb6/src/query/tokenizer.rs#L28-L77).
 
@@ -53,10 +54,20 @@ fn m48_current_assignment_behavior() {
 }
 ```
 
+## Implement-stage rerun at synced head
+
+The complete diagnostic source above was extracted verbatim to the untracked scratch file `tests/m48_runtime_repro.rs` at merge head `599536d762ba148741e78eab95a6c47ae6edbdb8` and run with:
+
+```text
+CARGO_TARGET_DIR=/home/neeraj/codz/poiesis/.cargo-166-impl cargo test --locked --jobs 2 --test m48_runtime_repro -- --nocapture
+```
+
+Observed result: **1 passed, 0 failed**, with the exact same plain output (`String("plain")` for `label`) and comma output (`Err(Query("assignment 'b' must use key=value"))`) as the parent run above. The scratch file was removed after the run and no retained test was added by this evidence PR. The same synced head also passed `query_compiler_public` (16), `query_gateway_public` (17), `query_public_contract` (3), and `query_readiness_characterization` (7) — 43 passed, 0 failed in total — plus `cargo fmt --check` and `python scripts/governance.py check` / `self-test`. Exact-head CI for the subsequent docs-only refresh commit was pending when this refresh was committed; see the PR #829 checks for the current exact-head status (a skipped check is not a pass). This refresh changes only this report, so the parser source rerun above applies unchanged to the refresh head's source tree.
+
 ## Decision and tracking
 
 [Praxor #828](https://github.com/Astraive/praxor/issues/828) records the owner decision needed before any implementation issue is considered ready. It is natively blocked by [Poiesis #70](https://github.com/Astraive/poiesis/issues/70). No parser behavior was changed by this report. Issue #166 remains open and its upstream dependency remains in place.
 
 ## Verification and limitations
 
-This report records the parent-run command and output above; this documentation change did not rerun tests, builds, lint, formatting, or governance checks. The evidence establishes only the observed behavior at the named commit for these two inputs. It does not establish intended semantics, promise behavior for other values, or conclude that the observed error violates a contract.
+This report records the parent-run command and output above and the implement-stage rerun at the synced head described above (`599536d762ba148741e78eab95a6c47ae6edbdb8`, containing `origin/main` at `e8a1a521c72edb63dce6cba44ada22c976e8c3b3`); the parser and tokenizer are unchanged between the evidence revision and that main revision. The evidence establishes only the observed behavior at those commits for these two inputs. It does not establish intended semantics, promise behavior for other values, or conclude that the observed error violates a contract.
