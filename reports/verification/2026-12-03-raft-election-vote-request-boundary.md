@@ -1,6 +1,6 @@
 # M50 Raft election vote-request boundary
 
-**Disposition:** source-level boundary finding; no implementation or compatibility claim. **Issue:** [Praxor #168 (PRX-AUD-M50)](https://github.com/Astraive/praxor/issues/168), which remains OPEN. **Evidence revision:** `022406c762da89f7221490c0ba5c323c2953dfb6`.
+**Disposition:** source-level boundary finding; no implementation or compatibility claim. **Issue:** [Praxor #168 (PRX-AUD-M50)](https://github.com/Astraive/praxor/issues/168), which remains OPEN. **Evidence revision:** `eb6f78dfabd13812c15525bf7269b050897f63de` (current `origin/main` merged into this branch; originally pinned to `022406c762da89f7221490c0ba5c323c2953dfb6`). Zero drift was re-checked in `src/replication/` between those revisions (empty diff), so the trace below is unchanged at the refreshed evidence revision.
 
 ## Current source evidence
 
@@ -18,13 +18,27 @@ Related issue review found [Praxor #782](https://github.com/Astraive/praxor/issu
 
 ## Verification
 
-Parent-recorded focused verification was run against the evidence revision using low-memory settings:
+Originally parent-recorded focused verification was run against the original evidence revision using low-memory settings:
 
 ```sh
 CARGO_TARGET_DIR=/tmp/praxor-target-m0 CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked --jobs 2 --lib replication::raft::tests::test_raft_election -- --exact
 ```
 
-Result: **1 passed, 0 failed, 762 filtered out.** The assertion covers Candidate state, term 1, and the self-vote; it does not observe or assert network activity. This result verifies that local state transition test only. No broader behavior, transport send, election round, compatibility contract, or full-suite status is claimed here. The report author did not run checks.
+Result at that time: **1 passed, 0 failed, 762 filtered out.** The assertion covers Candidate state, term 1, and the self-vote; it does not observe or assert network activity. This result verifies that local state transition test only. No broader behavior, transport send, election round, compatibility contract, or full-suite status is claimed here.
+
+Refreshed verification at the merged head (branch synced to `eb6f78dfabd13812c15525bf7269b050897f63de`, merge commit `7ca58224236f48ed511edb3257ca561b9a375d82`; this refresh commit is docs-only on top), with an explicit task-local `CARGO_TARGET_DIR`:
+
+```sh
+cargo test --locked --jobs 2 --lib replication::raft::tests::test_raft_election -- --exact
+cargo test --locked --jobs 2 --lib replication::raft::tests
+cargo test --locked --jobs 2 --lib replication::transport::tests
+cargo test --locked --jobs 2 --test durability_replication_log
+cargo fmt --check
+python3 scripts/governance.py check
+python3 scripts/governance.py self-test
+```
+
+Results: exact election test **1 passed, 0 failed, 763 filtered out**; `replication::raft::tests` **5 passed, 0 failed, 759 filtered out**; `replication::transport::tests` **2 passed, 0 failed, 762 filtered out**; `durability_replication_log` **4 passed, 0 failed**. There is no `test_raft_election` integration target under `tests/`; the election test is the lib unit test above. `cargo fmt --check`, governance check, and governance self-test (8 tests) passed at the merged head. What these prove: local election state-machine semantics (Candidate/term 1/self-vote and related Raft unit tests), in-memory transport send/receive and peer behavior, and `FileReplicationLog` durability behavior. They do **not** prove a wired election-to-transport path, because no such wiring exists (see trace above). Exact-head CI for the refreshed head was pending when this refresh was written and is not claimed here; a skipped job is not a pass. No broader behavior, transport send from `start_election`, election round, compatibility contract, or full-suite status is claimed.
 
 ## Refs / Spec
 
