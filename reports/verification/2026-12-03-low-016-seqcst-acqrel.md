@@ -4,13 +4,13 @@ Disposition: **reproduced as a source-level ordering observation; no correctness
 
 ## Pinned baseline and ownership
 
-- Repository: `Astraive/praxor`; `git ls-remote origin refs/heads/main` reported `022406c762da89f7221490c0ba5c323c2953dfb6`. The isolated worktree HEAD and `origin/main` matched that SHA before investigation.
+- Repository: `Astraive/praxor`; at branch sync, `origin/main` resolved to `0ebd13563649af7db4ed7c3d5c3bef37f0b4f1ac`, synced into this branch by merge commit `994ad12780f6e422e12b98101fcdb763c16c8cdf`. The previous pin was `022406c762da89f7221490c0ba5c323c2953dfb6`; `src/memory/snapshot.rs` is blob-identical (`3f13272af62ee2aa3b01527b24b1be45c3f29273`) between the two pins, and the diff between them for that file is empty.
 - Historical source: #159 cites `Astraive/poiesis/FULL_AUDIT_REPORT.md:L295`, audit LOW-016, SHA-256 `194A32648A22CBC14227A50533C78BEBC09CAB9151C5B0F5F390412C6FC4C577`.
 - Current owner: `src/memory/snapshot.rs::SnapshotManager` (re-exported by `src/memory/mod.rs`), called by the core engine in `src/engine/core/engine.rs`. The snapshot API provides published sequence views and RAII pins; issue #29 documents the separate process-local retained-record snapshot contract. No repository documentation establishes the required Rust atomic ordering for these counters.
 
 ## Observed source behavior
 
-At `022406c762da89f7221490c0ba5c323c2953dfb6`, `src/memory/snapshot.rs` uses SeqCst in the five historical sequence-counter operations:
+At `0ebd13563649af7db4ed7c3d5c3bef37f0b4f1ac` (previous pin `022406c762da89f7221490c0ba5c323c2953dfb6`, blob-identical for this file), `src/memory/snapshot.rs` uses SeqCst in the five historical sequence-counter operations:
 
 1. `next_sequence` reserves the next value: `reserved_sequence.fetch_add(1, ...)` (line 25).
 2. `observe` advances the reservation watermark: `reserved_sequence.fetch_max(sequence, ...)` (line 29).
@@ -32,7 +32,9 @@ Attempted from the isolated worktree at the pinned main SHA:
 cargo test --locked --jobs 2 --lib memory::snapshot::tests
 ```
 
-Observed: exit 0; `3 passed; 0 failed; 0 ignored; 760 filtered out`. Dependency compilation preceded the test run. These existing tests cover pin exhaustion, concurrent pin-ID uniqueness and allocating engine routes; they do not independently establish ordering requirements for reservation/watermark operations or latest-sequence publication/reads, nor that weaker ordering suffices. No benchmark or failing fixture is claimed.
+Observed at the original pin: exit 0; `3 passed; 0 failed; 0 ignored; 760 filtered out`. Dependency compilation preceded the test run. These existing tests cover pin exhaustion, concurrent pin-ID uniqueness and allocating engine routes; they do not independently establish ordering requirements for reservation/watermark operations or latest-sequence publication/reads, nor that weaker ordering suffices. No benchmark or failing fixture is claimed.
+
+Refresh rerun at merge head `994ad12780f6e422e12b98101fcdb763c16c8cdf` (synced tree, before this refresh edit): `cargo test --locked --jobs 2 --lib memory::snapshot::tests` exited 0 with `3 passed; 0 failed; 0 ignored; 761 filtered out` (filter count reflects the synced main). At the same merge head, `python scripts/governance.py check --base 022406c762da89f7221490c0ba5c323c2953dfb6 --head HEAD` passed, `python scripts/governance.py self-test` passed (8 tests), and `cargo fmt --check` passed. Hosted CI at the refreshed head was pending at refresh time — see the PR checks; no hosted CI result is claimed in this file. This refresh changes pins and rerun results only; the disposition and site descriptions above are unchanged.
 
 ## Follow-up and limits
 
