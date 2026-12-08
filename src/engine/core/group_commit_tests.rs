@@ -1,5 +1,6 @@
 use super::engine::PraxisEngine;
 use crate::config::{PraxisConfig, WalSyncPolicy};
+use crate::transactions::WriteBatch;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,17 @@ fn wait_until(mut predicate: impl FnMut() -> bool) {
         assert!(Instant::now() < deadline, "commit progress timed out");
         std::thread::yield_now();
     }
+}
+
+fn wait_for_admissions(engine: &PraxisEngine, expected: u64) {
+    wait_until(|| {
+        engine
+            .inner
+            .metrics
+            .write_admissions
+            .load(Ordering::Relaxed)
+            == expected
+    });
 }
 
 fn engine() -> (tempfile::TempDir, PraxisConfig, PraxisEngine) {
@@ -214,6 +226,246 @@ fn cas_rejects_when_prior_regular_write_changes_expected_value() {
         Err(crate::errors::PraxisError::CompareAndSwapFailed)
     ));
     assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"ordinary");
+}
+
+// The fixtures below reuse the merged #154 barrier pattern: the writer
+// mutex is held externally so writers pause *before admission*, then are
+// released in FIFO admission order. They do not pause inside the
+// validate-to-publish window; indivisibility there rests on the leader
+// holding `write_serialization` across validation, WAL sync, and
+// publication (`engine.rs` `commit_closed_group`), recorded in the
+// proof-obligation register for this ticket.
+
+#[test]
+fn cas_admitted_before_competing_put_succeeds_then_put_overwrites() {
+    let (_dir, _config, engine) = engine();
+    engine.put("key", "seed").unwrap();
+
+    let writer = engine.inner.write_serialization.lock();
+    let cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed"), "cas"))
+    };
+    wait_for_admissions(&engine, 2);
+    let ordinary = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.put("key", "ordinary"))
+    };
+    wait_for_admissions(&engine, 3);
+    drop(writer);
+
+    // Serial order CAS -> Put: the CAS expectation is true at its
+    // linearization point, and the later Put legitimately overwrites it.
+    assert_eq!(cas.join().unwrap().unwrap(), 2);
+    assert_eq!(ordinary.join().unwrap().unwrap(), 3);
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"ordinary");
+}
+
+#[test]
+fn cas_rejects_when_prior_delete_changes_expected_value() {
+    let (_dir, _config, engine) = engine();
+    engine.put("key", "seed").unwrap();
+
+    let writer = engine.inner.write_serialization.lock();
+    let delete = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.delete("key"))
+    };
+    wait_for_admissions(&engine, 2);
+    let cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed"), "cas"))
+    };
+    wait_for_admissions(&engine, 3);
+    drop(writer);
+
+    assert_eq!(delete.join().unwrap().unwrap(), 2);
+    assert!(matches!(
+        cas.join().unwrap(),
+        Err(crate::errors::PraxisError::CompareAndSwapFailed)
+    ));
+    assert_eq!(engine.get("key").unwrap(), None);
+    // After the Delete publishes, expecting absence succeeds.
+    assert_eq!(
+        engine
+            .compare_and_swap("key", None, "after-delete")
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        engine.get("key").unwrap().unwrap().as_ref(),
+        b"after-delete"
+    );
+}
+
+#[test]
+fn cas_rejects_when_prior_merge_changes_expected_value() {
+    let (_dir, _config, engine) = engine();
+    engine.put("key", "seed").unwrap();
+
+    let writer = engine.inner.write_serialization.lock();
+    let merge = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.merge("default", "key", "+merged"))
+    };
+    wait_for_admissions(&engine, 2);
+    let stale_cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed"), "stale"))
+    };
+    wait_for_admissions(&engine, 3);
+    let merged_cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed+merged"), "cas"))
+    };
+    wait_for_admissions(&engine, 4);
+    drop(writer);
+
+    assert_eq!(merge.join().unwrap().unwrap(), 2);
+    assert!(matches!(
+        stale_cas.join().unwrap(),
+        Err(crate::errors::PraxisError::CompareAndSwapFailed)
+    ));
+    assert_eq!(merged_cas.join().unwrap().unwrap(), 3);
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"cas");
+}
+
+#[test]
+fn cas_rejects_when_prior_atomic_batch_changes_expected_value() {
+    let (_dir, _config, engine) = engine();
+    engine.put("key", "seed").unwrap();
+
+    let mut batch = WriteBatch::new();
+    batch.put_default("key", "batched");
+    batch.put_default("other", "other-value");
+
+    let writer = engine.inner.write_serialization.lock();
+    let batch_writer = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.write_batch(batch))
+    };
+    wait_for_admissions(&engine, 2);
+    let cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed"), "cas"))
+    };
+    wait_for_admissions(&engine, 3);
+    drop(writer);
+
+    // The whole batch publishes at one sequence before the CAS validates.
+    assert_eq!(batch_writer.join().unwrap().unwrap(), 2);
+    assert!(matches!(
+        cas.join().unwrap(),
+        Err(crate::errors::PraxisError::CompareAndSwapFailed)
+    ));
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"batched");
+    assert_eq!(
+        engine.get("other").unwrap().unwrap().as_ref(),
+        b"other-value"
+    );
+    assert_eq!(
+        engine
+            .compare_and_swap("key", Some(b"batched"), "cas")
+            .unwrap(),
+        3
+    );
+}
+
+#[test]
+fn cas_reopen_returns_fifo_winner() {
+    let (_dir, config, engine) = engine();
+    engine.put("key", "seed").unwrap();
+
+    let writer = engine.inner.write_serialization.lock();
+    let ordinary = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.put("key", "ordinary"))
+    };
+    wait_for_admissions(&engine, 2);
+    let cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed"), "cas"))
+    };
+    wait_for_admissions(&engine, 3);
+    drop(writer);
+
+    assert_eq!(ordinary.join().unwrap().unwrap(), 2);
+    assert!(matches!(
+        cas.join().unwrap(),
+        Err(crate::errors::PraxisError::CompareAndSwapFailed)
+    ));
+    drop(engine);
+
+    let engine = PraxisEngine::open(config.clone()).unwrap();
+    assert_eq!(engine.snapshot().sequence, 2);
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"ordinary");
+    // The stale expectation still fails after reopen; the published
+    // expectation succeeds and that CAS value survives a second reopen.
+    assert!(matches!(
+        engine.compare_and_swap("key", Some(b"seed"), "stale"),
+        Err(crate::errors::PraxisError::CompareAndSwapFailed)
+    ));
+    assert_eq!(
+        engine
+            .compare_and_swap("key", Some(b"ordinary"), "cas")
+            .unwrap(),
+        3
+    );
+    drop(engine);
+
+    let engine = PraxisEngine::open(config).unwrap();
+    assert_eq!(engine.snapshot().sequence, 3);
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"cas");
+}
+
+#[test]
+fn cas_rejects_when_prior_optimistic_commit_changes_expected_value() {
+    let (_dir, _config, engine) = engine();
+    engine.put("key", "seed").unwrap();
+
+    // Direction 1: Optimistic commit admitted before the CAS.
+    let mut optimistic = engine.begin_transaction();
+    optimistic.put("key", "optimistic");
+    let writer = engine.inner.write_serialization.lock();
+    let optimistic_commit = std::thread::spawn(move || optimistic.commit());
+    wait_for_admissions(&engine, 2);
+    let cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed"), "cas"))
+    };
+    wait_for_admissions(&engine, 3);
+    drop(writer);
+
+    assert_eq!(optimistic_commit.join().unwrap().unwrap(), 2);
+    assert!(matches!(
+        cas.join().unwrap(),
+        Err(crate::errors::PraxisError::CompareAndSwapFailed)
+    ));
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"optimistic");
+
+    // Direction 2 (inverse cross-condition): CAS admitted before an
+    // optimistic commit whose write set overlaps the CAS key. The
+    // optimistic commit must conflict and publish nothing.
+    let mut optimistic = engine.begin_transaction();
+    optimistic.put("key", "optimistic-2");
+    let writer = engine.inner.write_serialization.lock();
+    let cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"optimistic"), "cas"))
+    };
+    wait_for_admissions(&engine, 4);
+    let optimistic_commit = std::thread::spawn(move || optimistic.commit());
+    wait_for_admissions(&engine, 5);
+    drop(writer);
+
+    assert_eq!(cas.join().unwrap().unwrap(), 3);
+    assert!(matches!(
+        optimistic_commit.join().unwrap(),
+        Err(crate::errors::PraxisError::TransactionConflict { cf, key })
+            if cf == "default" && key == "key"
+    ));
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"cas");
+    assert_eq!(engine.snapshot().sequence, 3);
 }
 
 #[test]
