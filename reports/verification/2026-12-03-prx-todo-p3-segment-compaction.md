@@ -33,3 +33,69 @@ No source/test changes were made. No whole-suite, format, lint, crash-injection,
 ## Limits and next decision
 
 This evidence does not cover failed manifest writes, process termination at each install boundary, damaged/missing replacement files, or the unavailable original historical fixture. Therefore it supports “no current defect reproduced; old action is superseded by the current complete-source rewrite implementation” with the stated limits, not an unconditional statement that all compaction schedules are correct. Do not open a code-fix child from this evidence alone. The independent review and upstream #70 gate remain pending; parent #107 retains the acceptance decision.
+
+## Sync addendum (2026-12-09)
+
+Refs #157 only; non-terminating for #157.
+
+The branch was synced by a normal merge of current `origin/main`
+`ba46825ebeaed18c015525d513ea2f34df3195c7` (merge commit
+`20b9e050b9ec608553c46b001e065c510254de21`, author
+`Neeraj Sathish Kumar <neerajcodz@gmail.com>`,
+`chore(merge): sync main into P3 compaction evidence branch`), pushed
+non-force. The original pin `022406c762da89f7221490c0ba5c323c2953dfb6`
+above remains the historical source pin. The re-pin at sync start was
+`ba46825ebeaed18c015525d513ea2f34df3195c7`, unchanged from the plan pin.
+
+Zero-drift recheck at the new base:
+`git diff 022406c762da89f7221490c0ba5c323c2953dfb6..ba46825ebeaed18c015525d513ea2f34df3195c7 -- src/engine/core/engine.rs src/engine/core/state.rs`
+is empty. Line references rechecked at `ba46825…` are unchanged:
+open/reopen rebuild at `engine.rs:269-304` with `SegmentReader::read`
+at `engine.rs:273`; `compact_with_strategy` at `engine.rs:1405-1461`
+(flush at `:1411`, resident `segment_index` iteration at
+`engine.rs:1436-1448`); shared installer `install_complete_source_rewrite`
+at `engine.rs:1594-1725` (doc comment `:1594`, signature `:1596`),
+replacement-only readback `SegmentReader::read` at `engine.rs:1660`,
+fresh rebuilt map at `engine.rs:1665-1670`, protected-count validation,
+manifest save at `engine.rs:1708`, whole-map swap at
+`engine.rs:1713`, and `*manifest = installed` at `engine.rs:1714`;
+empty case manifest save at `engine.rs:1622` then `clear()` at
+`engine.rs:1623`. The ordinary-flush install at `engine.rs:1371-1379`
+is the separate P2 path and is not conflated with this compaction
+replacement reread.
+
+Failure windows from that ordering (source inspection, not
+fault-injection evidence): any `?` before the manifest save
+(replacement write, replacement readback, protected-count mismatch,
+or manifest-save error) returns with the old in-memory
+`segment_index` and old manifest untouched, so the old index is
+retained and a written-but-uninstalled replacement file is not
+referenced by the manifest. A crash between the manifest save at
+`engine.rs:1708` and the in-memory swap at `engine.rs:1713` leaves
+the process gone; reopen rebuilds from the saved manifest via
+`engine.rs:269-304` (read at `:273`), which names only the
+replacement segment, so that window is reopen-safe by ordering.
+This crash window is not fault-injection tested.
+
+Rerun at merged head `20b9e050b9ec608553c46b001e065c510254de21`
+with `CARGO_TARGET_DIR=/home/neeraj/codz/poiesis/.cargo-157-impl`,
+`--locked --jobs 2`:
+`cargo test --locked --jobs 2 --lib engine::core::engine::record_tests::hand_computed_mixed_group_oracle_survives_all_lifecycle_paths -- --exact`
+passed (1 passed, 763 filtered out), and
+`cargo test --locked --jobs 2 --test durability_compaction_manifest --test primary_compaction_recovery --test maintenance_visibility --test scan_visibility --test engine_smoke`
+passed (58 passed, 0 failed: `durability_compaction_manifest` 3,
+`engine_smoke` 35, `maintenance_visibility` 10,
+`primary_compaction_recovery` 3, `scan_visibility` 7). These prove
+compaction correctness/recovery behavior as written on the exercised
+normal/restart paths; they do not exercise failed manifest writes,
+termination at install boundaries, or damaged/missing replacement
+files. `python3 scripts/governance.py check --base ba46825ebeaed18c015525d513ea2f34df3195c7 --head 20b9e050b9ec608553c46b001e065c510254de21`
+passed, `python3 scripts/governance.py self-test` passed (8 tests),
+and `cargo fmt --check` passed at that head. Exact-head hosted CI
+for this refresh head was still pending when this addendum was
+written (including `catalog-platform-windows`); a skipped
+`ignored-stress` job is recorded as skipped, never as passed.
+
+Disposition unchanged: correct-swap on the normal path, historical
+claim superseded within the fault-schedule limits above. No defect
+was reproduced and no fix task is warranted on this evidence.
