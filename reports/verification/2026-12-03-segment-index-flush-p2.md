@@ -41,3 +41,39 @@ The native GitHub relationship APIs report #156 as a sub-issue of [Praxor #107](
 - [x] Recorded the exact current flush/reopen behavior and limitations of the historical I/O claim.
 - [x] Verified native parent and blocker relationships; no remaining scoped defect to link to another owner.
 - [x] Report-only diff; no tests or benchmarks run and no runtime or performance result claimed.
+
+## Sync addendum (2026-12-09)
+
+Refs #156 only; non-terminating for #156.
+
+The branch was synced by a normal merge of current `origin/main`
+`3dc9ab6452dd060b396b8b4081db384ae3b4c828` into the evidence branch
+(merge commit `e6f40541e3803bff96f1ab77fbc5fc9279f56150`,
+`chore(merge): sync main into P2 segment-flush evidence branch`).
+The original pinned revision above remains the historical source pin.
+
+Zero-drift recheck at the new base:
+`git diff 022406c762da89f7221490c0ba5c323c2953dfb6..3dc9ab6452dd060b396b8b4081db384ae3b4c828 -- src/engine/core/engine.rs src/engine/core/state.rs`
+is empty. Line references are unchanged at the new base: open/reopen build
+at `engine.rs:269-304` with `SegmentReader::read` at `engine.rs:273`;
+ordinary `flush()` at `engine.rs:1294` writes the segment at
+`engine.rs:1341`, saves the manifest, and incrementally installs entries
+at `engine.rs:1371-1379`; the separate compaction read/swap remains at
+`engine.rs:1660`/`engine.rs:1713` (sibling compaction scope, not ordinary
+flush); owner alias/field at `state.rs:17`/`state.rs:31`. The disposition
+and the compaction boundary above are unchanged.
+
+Rerun at merged head `e6f40541e3803bff96f1ab77fbc5fc9279f56150`
+(`CARGO_TARGET_DIR=/home/neeraj/codz/poiesis/.cargo-156-impl`,
+`cargo test --locked --jobs 2 --test engine_smoke --test kv_lsm_flush_pipeline --test maintenance_visibility --test scan_visibility`):
+53 passed, 0 failed (35 + 1 + 10 + 7). These tests prove flush/segment
+correctness; the absence-of-reread claim remains source-inspection
+evidence, not a test assertion. `python scripts/governance.py check`
+passed, `python scripts/governance.py self-test` passed (8 tests), and
+`cargo fmt --check` passed at that head.
+
+Exact-head hosted CI for the refresh head was still pending when this
+addendum was written (including `catalog-platform-windows`); a skipped
+`ignored-stress` job is recorded as skipped, never as passed. No
+quantitative I/O or performance result is claimed; the historical
+magnitude and reopen cost remain unmeasured as stated above.
