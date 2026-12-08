@@ -632,6 +632,124 @@ fn complete_resealed_bad_control_and_operation_never_become_terminal_tears() {
 }
 
 #[test]
+fn installed_header_mismatch_and_descriptor_conflicts_are_corrupt() {
+    let vectors = vectors();
+    let descriptor = descriptor(&vectors);
+    let header = header(&vectors);
+
+    let mut wrong_magic = header.clone();
+    wrong_magic[0] = b'X';
+    assert_eq!(
+        inspect(&wrong_magic, &descriptor, InstalledWalState::Active, 0),
+        TailInspection::Corrupt,
+        "an installed image must begin with the exact H80"
+    );
+
+    let mut wrong_crc = header.clone();
+    wrong_crc[76] ^= 1;
+    assert_eq!(
+        inspect(&wrong_crc, &descriptor, InstalledWalState::Active, 0),
+        TailInspection::Corrupt,
+        "an installed H80 with a bad Castagnoli CRC is corrupt"
+    );
+
+    let mut wrong_descriptor = descriptor;
+    wrong_descriptor.header_digest[0] ^= 1;
+    assert_eq!(
+        inspect(&header, &wrong_descriptor, InstalledWalState::Active, 0),
+        TailInspection::Corrupt,
+        "a header that does not match the supplied digest is corrupt"
+    );
+
+    let mut wrong_database = descriptor;
+    wrong_database.database_id[0] ^= 1;
+    assert_eq!(
+        inspect(&header, &wrong_database, InstalledWalState::Active, 0),
+        TailInspection::Corrupt,
+        "a header that does not match the supplied database is corrupt"
+    );
+
+    for cut in [0, 1, 79] {
+        assert_eq!(
+            inspect(&header[..cut], &descriptor, InstalledWalState::Active, 0),
+            TailInspection::Corrupt,
+            "installed H80 cut {cut} is not a pending header"
+        );
+    }
+}
+
+#[test]
+fn complete_chain_reports_exact_last_sequence_and_refuses_gaps() {
+    let vectors = vectors();
+    let descriptor = descriptor(&vectors);
+    let header = header(&vectors);
+    let record = frame(&vectors, "record_bootstrap");
+    let user = frame(&vectors, "user_put");
+    let catalog_bootstrap = frame(&vectors, "catalog_bootstrap");
+    let catalog_create = frame(&vectors, "catalog_create");
+
+    assert_eq!(
+        inspect(
+            &image(&header, &record, &user),
+            &descriptor,
+            InstalledWalState::Active,
+            2,
+        ),
+        TailInspection::Complete {
+            complete_frames: 2,
+            last_sequence: 2,
+        },
+        "two chained frames end at the exact second sequence"
+    );
+    assert_eq!(
+        inspect(
+            &image(&header, &catalog_bootstrap, &catalog_create),
+            &descriptor,
+            InstalledWalState::Active,
+            2,
+        ),
+        TailInspection::Complete {
+            complete_frames: 2,
+            last_sequence: 2,
+        },
+        "the catalog chain also ends at the exact second sequence"
+    );
+    assert_eq!(
+        inspect(
+            &image(&header, &record, &user),
+            &descriptor,
+            InstalledWalState::Active,
+            3,
+        ),
+        TailInspection::Corrupt,
+        "a required sequence above the clean EOF cannot disappear"
+    );
+    assert_eq!(
+        inspect(
+            &image(&header, &user, &[]),
+            &descriptor,
+            InstalledWalState::Active,
+            0,
+        ),
+        TailInspection::Corrupt,
+        "a frame whose sequence and predecessor do not follow H80 is corrupt"
+    );
+    assert_eq!(
+        inspect(
+            &image(&header, &record, &user).into_iter().chain([b'P']).collect::<Vec<_>>(),
+            &descriptor,
+            InstalledWalState::Active,
+            2,
+        ),
+        TailInspection::EligibleTerminalPrefix {
+            complete_frames: 2,
+            prefix_len: 1,
+        },
+        "a frame-boundary suffix is classified only after both complete frames"
+    );
+}
+
+#[test]
 fn impossible_h64_count_and_payload_cap_refuse_without_body_allocation() {
     let vectors = vectors();
     let descriptor = descriptor(&vectors);
