@@ -141,7 +141,11 @@ impl LockManager {
     /// Blocks until the lock is available or timeout/deadlock is detected.
     pub fn acquire(&self, txn_id: u64, key: &[u8], mode: LockMode) -> Result<()> {
         let mut inner = self.inner.lock().unwrap();
-        let deadline = Instant::now() + inner.timeout;
+        let deadline = Instant::now().checked_add(inner.timeout).ok_or_else(|| {
+            PraxisError::InvalidConfig(
+                "lock timeout is too large to represent as a deadline".to_string(),
+            )
+        })?;
 
         loop {
             // Check if we can grant immediately
@@ -335,6 +339,37 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::thread;
+
+    #[test]
+    fn acquire_unrepresentable_timeout_does_not_panic_or_poison_manager() {
+        let timeout = Duration::MAX;
+        let deadline_is_representable = Instant::now().checked_add(timeout).is_some();
+        let mgr = LockManager::new(timeout);
+
+        let result = std::panic::catch_unwind(|| mgr.acquire(1, b"key", LockMode::Exclusive));
+        assert!(result.is_ok(), "acquiring with a huge timeout panicked");
+
+        match (deadline_is_representable, result.unwrap()) {
+            (false, Err(PraxisError::InvalidConfig(_))) => {
+                assert_eq!(mgr.active_locks(), 0);
+            }
+            (true, Ok(())) => {
+                assert!(mgr.holds_lock(1, b"key"));
+            }
+            (true, Err(PraxisError::InvalidConfig(_))) => {
+                assert_eq!(mgr.active_locks(), 0);
+            }
+            (false, Ok(())) => {
+                panic!("acquired a lock despite an unrepresentable deadline");
+            }
+            (false, Err(error)) | (true, Err(error)) => {
+                panic!("unexpected lock acquisition error: {error:?}");
+            }
+        }
+
+        assert!(!mgr.inner.is_poisoned());
+        assert_eq!(mgr.new_txn_id(), 1);
+    }
 
     #[test]
     fn test_shared_locks_compatible() {
