@@ -259,7 +259,7 @@ fn span_matches(visible: &[u8], start: usize, fixed: &[u8]) -> bool {
     visible[start..start + take] == fixed[..take]
 }
 
-fn field_slice<'a>(visible: &'a [u8], start: usize, width: usize) -> &'a [u8] {
+fn field_slice(visible: &[u8], start: usize, width: usize) -> &[u8] {
     if visible.len() <= start {
         return &[];
     }
@@ -553,7 +553,7 @@ fn fits(payload_remaining: usize, minimum_needed: usize) -> Feasibility {
     }
 }
 
-fn field_visible<'a>(payload: &'a [u8], pos: usize, width: usize) -> &'a [u8] {
+fn field_visible(payload: &[u8], pos: usize, width: usize) -> &[u8] {
     if pos >= payload.len() {
         return &[];
     }

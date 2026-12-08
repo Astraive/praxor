@@ -738,7 +738,7 @@ fn complete_chain_reports_exact_last_sequence_and_refuses_gaps() {
         inspect(
             &image(&header, &record, &user)
                 .into_iter()
-                .chain([b'P'])
+                .chain(*b"P")
                 .collect::<Vec<_>>(),
             &descriptor,
             InstalledWalState::Active,
