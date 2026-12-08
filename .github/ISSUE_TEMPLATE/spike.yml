@@ -1,0 +1,195 @@
+name: Spike or investigation
+description: Bounded investigation with questions, alternatives, evidence and decision criteria.
+title: '[PRX-AREA-N] '
+labels:
+- type:spike
+- needs-spec
+projects:
+- Astraive/2
+type: Task
+body:
+- type: markdown
+  attributes:
+    value: Read [GIT.md](https://github.com/Astraive/praxor/blob/main/GIT.md). Use real issue URLs; maintainers configure native parent/blocker relationships, labels, milestone and Project fields. A spike investigates; it does not authorize implementation.
+- type: input
+  id: ticket
+  attributes:
+    label: Ticket ID
+    description: Allocate an unused canonical ID; search existing open and closed issues first.
+    placeholder: PRX-AREA-N
+  validations:
+    required: true
+- type: input
+  id: parent
+  attributes:
+    label: Parent issue
+    description: Actual GitHub issue URL, or explain why this is a top-level roadmap.
+  validations:
+    required: true
+- type: dropdown
+  id: type
+  attributes:
+    label: Type
+    description: This form is specifically for bounded investigation; mirror the answer to native metadata.
+    options:
+    - spike
+  validations:
+    required: true
+- type: dropdown
+  id: priority
+  attributes:
+    label: Priority
+    options:
+    - P0
+    - P1
+    - P2
+    - P3
+  validations:
+    required: true
+- type: dropdown
+  id: size
+  attributes:
+    label: Size
+    description: S/M/L for a bounded investigation; XL only for coordinating bounded sub-issues.
+    options:
+    - S
+    - M
+    - L
+    - XL
+  validations:
+    required: true
+- type: dropdown
+  id: milestone
+  attributes:
+    label: Milestone
+    options:
+    - M0 · Foundation and ownership
+    - M1 · Single-node correctness
+    - M2 · Relational and SQL
+    - M3 · Multimodel and hybrid retrieval
+    - M4 · Integrated versioning
+    - M5 · Operations and clients
+    - M6 · Distributed and managed operation
+    - M7 · Release validation and comparison
+  validations:
+    required: true
+- type: input
+  id: area
+  attributes:
+    label: Area
+    description: Choose an existing area:* label.
+  validations:
+    required: true
+- type: dropdown
+  id: platform
+  attributes:
+    label: Platforms
+    description: Select real required verification targets.
+    options:
+    - all
+    - windows
+    - linux
+    - macos
+    - web
+    - wasm
+    multiple: true
+  validations:
+    required: true
+- type: textarea
+  id: summary
+  attributes:
+    label: Investigation outcome
+    description: What bounded decision or evidence will this spike deliver?
+  validations:
+    required: true
+- type: textarea
+  id: why
+  attributes:
+    label: Why it matters
+    description: Impact and the named delivery gate this investigation affects.
+  validations:
+    required: true
+- type: textarea
+  id: context
+  attributes:
+    label: Context and evidence
+    description: Pinned revision, sources/reports, current understanding and owner.
+  validations:
+    required: true
+- type: textarea
+  id: scope
+  attributes:
+    label: Scope and exclusions
+    description: Bound the investigation and explicitly exclude implementation unless separately approved.
+  validations:
+    required: true
+- type: textarea
+  id: questions
+  attributes:
+    label: Questions and decision criteria
+    description: Number the answerable questions; state evidence that would resolve each one.
+  validations:
+    required: true
+- type: textarea
+  id: alternatives
+  attributes:
+    label: Alternatives
+    description: Candidate approaches, trade-offs, assumptions and unresolved decisions.
+  validations:
+    required: true
+- type: textarea
+  id: technical
+  attributes:
+    label: Technical notes and risks
+    description: Actual/proposed files, compatibility, authority/failure boundaries and risks.
+  validations:
+    required: true
+- type: textarea
+  id: where
+  attributes:
+    label: Where to look
+    description: Verified current file/interface hints; distinguish proposed paths.
+  validations:
+    required: true
+- type: textarea
+  id: assets
+  attributes:
+    label: Evidence and fixtures
+    description: Reproducible inputs, sources or experiments with expected outcomes; say none when appropriate.
+  validations:
+    required: true
+- type: textarea
+  id: acceptance
+  attributes:
+    label: Acceptance criteria
+    description: Checkboxes for the investigation evidence, decision record and recommendation; do not claim implementation acceptance.
+  validations:
+    required: true
+- type: textarea
+  id: tests
+  attributes:
+    label: Investigation plan
+    description: Methods, positive/negative/boundary cases, platform coverage and exact commands where known.
+  validations:
+    required: true
+- type: textarea
+  id: references
+  attributes:
+    label: References
+    description: Clickable spec, source, issue and authoritative external documentation links.
+  validations:
+    required: true
+- type: textarea
+  id: dependencies
+  attributes:
+    label: Dependencies
+    description: Depends on and unblocks, with actual URLs and the required artifact; native blockers must match.
+  validations:
+    required: true
+- type: textarea
+  id: tracking
+  attributes:
+    label: Tracking
+    description: Parent/roadmap URLs, Project #2, milestone, owner and affected docs.
+  validations:
+    required: true

@@ -27,6 +27,29 @@ Every implementable leaf needs:
 
 Split work larger than L into bounded deliverables. XL is for coordinating epics or features with bounded sub-issues. A bug needs a meaningful current reproduction before its proposed repair is treated as established fact; a design issue may define a new contract but must not claim implementation evidence.
 
+## Definition of Ready
+
+An implementation issue is Ready only when all of the following are true:
+
+- Its owning repository and concrete problem are established from current, revision-pinned evidence; scope, exclusions and observable requirements are explicit.
+- It has at least two independently falsifiable requirements, acceptance criteria, and positive, negative and boundary/fault cases with expected outcomes independent of the implementation.
+- Actual path hints are distinguished from proposed paths; compatibility, limits, risks and relevant authority/effect boundaries are stated.
+- The contract is in an approved specification or fully settled in the issue, with independent test oracles and real prerequisites identified as native blocked-by relationships. A spike may be Ready to investigate without an approved implementation contract, but must state its bounded questions, alternatives, deliverable and decision criteria; its output does not authorize implementation.
+- Type/area/priority/size/platform labels, milestone and Project #2 fields reflect the work; parent/sub-issue relationships are native and do not make a child depend on its own ancestor.
+
+Todo status alone is not Ready. Unresolved evidence, design, dependency or metadata gates keep implementation unready.
+
+## Definition of Done
+
+An issue is Done only when every scoped acceptance criterion is satisfied and independently evidenced at the reviewed head:
+
+- The approved contract and implementation agree; compatibility, failure/refusal behavior and ownership boundaries are preserved or explicitly revised and reviewed.
+- Focused positive, negative, boundary/fault and relevant integration/platform checks pass, along with applicable repository governance and required CI gates. Evidence records exact revision, commands, platform and results; skipped checks are not passes.
+- The spec and user-facing documentation accurately reflect the delivered behavior and limits; unresolved requirements, unsupported cases and follow-up blockers remain explicit.
+- Independent review findings are resolved, required checks are green, and the change is integrated using the normal merge policy. Native issue relationships and Project fields reflect only the completed scope.
+
+For a spike, Done means the bounded investigation deliverable answers its stated questions with evidence, alternatives and a recommendation/decision record; it does not imply implementation or product acceptance.
+
 ## Labels and project fields
 
 Use the existing repository label vocabulary. Avoid synonyms such as adding another spelling of storage or performance when an appropriate label already exists. Choose the most specific maintained label and reconcile any legacy overlap deliberately.
@@ -70,7 +93,7 @@ Update the specification if implementation changes the contract. Do not mark it 
 
 ## Commit authorship and messages
 
-Use your own accurate Git author and committer identity. This repository does not pin commit identity to one person. Standard Co-authored-by trailers are allowed and should accurately credit collaborators who contributed.
+Use your own accurate Git author and committer identity. Do not add `Co-authored-by` trailers; the repository prohibits them.
 
 Keep commit subjects in type(scope): message form, with a focused scope and a clear result. Keep subjects within 120 characters. Use a BREAKING CHANGE footer when a public contract changes incompatibly. A ticket or issue link in the body is useful when the change belongs to tracked work.
 
@@ -103,6 +126,6 @@ A maintainer may explicitly authorize a focused non-force direct push for docume
 
 The normal integration is a non-squash merge commit. After it, verify the published default branch and PR state, update issue and Project fields, and delete only a fully merged remote branch. Preserve unfinished branches and dirty worktrees.
 
-The commit-msg hook requires Python 3.12+. In a standalone checkout, configure it with git config core.hooksPath .githooks. For a linked worktree, avoid changing shared configuration unless that effect is intended; a command-scoped setting such as git -c core.hooksPath=.githooks commit can use the repository hook for one commit. Run python scripts/governance.py check and python scripts/governance.py self-test when your change or the contribution foundation requires those checks. The validator checks message shape and contribution metadata; it does not restrict author/committer identity or standard co-author trailers. Keep subjects within 120 characters.
+The commit-msg hook requires Python 3.12+. In a standalone checkout, configure it with git config core.hooksPath .githooks. For a linked worktree, avoid changing shared configuration unless that effect is intended; a command-scoped setting such as git -c core.hooksPath=.githooks commit can use the repository hook for one commit. Run python scripts/governance.py check and python scripts/governance.py self-test when your change or the contribution foundation requires those checks. The validator checks message shape and contribution metadata; it rejects Co-authored-by trailers but does not restrict author/committer identity. Keep subjects within 120 characters.
 
 Issue forms can add an item to Project #2 only when the submitter has permission to edit that project. Verify the actual project item, fields, milestone and native issue relationships instead of assuming a form request succeeded.

@@ -31,6 +31,14 @@ bounds and an independent test oracle. Use GitHub's native parent/sub-issue and 
 relationships, labels, milestone and [Project #2](https://github.com/orgs/Astraive/projects/2)
 fields. A parent groups work; a child is an independently reviewable deliverable.
 
+## Definition of Ready
+
+An implementation issue is Ready only when the owning repository, current evidence revision, problem, scope and exclusions are concrete; it has at least two independently falsifiable requirements and acceptance criteria; and positive, negative and boundary/fault cases have independent expected outcomes. Actual paths are distinguished from proposed paths, limits and compatibility are stated, and the contract is approved in a spec or settled in the issue. Real prerequisites and parentage use native GitHub relationships, while labels, milestone and Project #2 fields reflect the issue. A spike may investigate an unsettled contract only with bounded questions, alternatives, deliverable and decision criteria. Todo alone does not mean Ready.
+
+## Definition of Done
+
+An issue is Done when all scoped acceptance criteria are independently evidenced at the reviewed head; implementation and approved contract agree; relevant focused, integration, platform, governance and required CI gates pass with exact revision/commands/results recorded; documentation and limitations are accurate; review findings are resolved; and the change is integrated under the normal merge policy. A spike is Done when its bounded investigation has evidence-backed answers, alternatives and a recommendation or decision record; that is not implementation acceptance.
+
 ## Make a focused change
 
 Work from a clean task branch or isolated worktree at a recorded base. Preserve unrelated and
@@ -63,9 +71,8 @@ device execution or acceleration.
 
 ## Commit and review
 
-Use your own accurate Git identity. Standard Co-authored-by trailers are welcome when they
-truthfully credit collaborators. Keep each subject in type(scope): message form and within 120
-characters.
+Use your own accurate Git author and committer identity. `Co-authored-by` trailers are prohibited.
+Keep each subject in type(scope): message form and within 120 characters.
 
 Open a focused PR with the real issue, specification, compatibility/risk notes, exact commands
 and observed outcomes, platform, tested revision and limitations. Attach it to its issue and
