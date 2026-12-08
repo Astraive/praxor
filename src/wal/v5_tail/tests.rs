@@ -736,7 +736,10 @@ fn complete_chain_reports_exact_last_sequence_and_refuses_gaps() {
     );
     assert_eq!(
         inspect(
-            &image(&header, &record, &user).into_iter().chain([b'P']).collect::<Vec<_>>(),
+            &image(&header, &record, &user)
+                .into_iter()
+                .chain([b'P'])
+                .collect::<Vec<_>>(),
             &descriptor,
             InstalledWalState::Active,
             2,
