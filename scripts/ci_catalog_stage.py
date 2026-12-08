@@ -570,6 +570,13 @@ class StageRecorder:
                 ("tracked_status", lambda: subprocess.check_output(
                     ["git", "status", "--porcelain"], cwd=self.repo, text=True, timeout=15,
                 )),
+                ("checkout_head", lambda: subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=self.repo, text=True, timeout=15,
+                ).strip()),
+                ("checkout_tree", lambda: subprocess.check_output(
+                    ["git", "rev-parse", "HEAD^{tree}"], cwd=self.repo, text=True, timeout=15,
+                ).strip()),
+                ("checkout_untracked_paths", lambda: checkout_untracked_paths(self.repo)),
             ):
                 try:
                     diagnostic[name] = read()
