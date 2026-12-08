@@ -177,6 +177,46 @@ fn conditional_requests_validate_in_fifo_order_and_fail_individually() {
 }
 
 #[test]
+fn cas_rejects_when_prior_regular_write_changes_expected_value() {
+    let (_dir, _config, engine) = engine();
+    engine.put("key", "seed").unwrap();
+
+    let writer = engine.inner.write_serialization.lock();
+    let ordinary = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.put("key", "ordinary"))
+    };
+    wait_until(|| {
+        engine
+            .inner
+            .metrics
+            .write_admissions
+            .load(Ordering::Relaxed)
+            == 2
+    });
+    let cas = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.compare_and_swap("key", Some(b"seed"), "cas"))
+    };
+    wait_until(|| {
+        engine
+            .inner
+            .metrics
+            .write_admissions
+            .load(Ordering::Relaxed)
+            == 3
+    });
+    drop(writer);
+
+    assert_eq!(ordinary.join().unwrap().unwrap(), 2);
+    assert!(matches!(
+        cas.join().unwrap(),
+        Err(crate::errors::PraxisError::CompareAndSwapFailed)
+    ));
+    assert_eq!(engine.get("key").unwrap().unwrap().as_ref(), b"ordinary");
+}
+
+#[test]
 fn optimistic_conflicts_and_pins_survive_queued_commit() {
     let (_dir, _config, engine) = engine();
     let mut first = engine.begin_transaction();
